@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -111,16 +112,34 @@ fun DualSenseWhiteSkin(
     ) {
         val availWpx = with(density) { maxWidth.toPx() }
         val availHpx = with(density) { maxHeight.toPx() }
-        // Uniform scale fitting the 800×560 SVG cleanly with tight edges so controller is large in landscape
-        val scaleFactor = minOf(availWpx / 700f, availHpx / 485f)
-        val drawW = 800f * scaleFactor
-        val drawH = 560f * scaleFactor
-        val originX = (availWpx - drawW) / 2f
-        val originY = (availHpx - drawH) / 2f - 4f * scaleFactor
+        // Tight bounding box of the actual DualSense artwork inside the 800×560 SVG viewBox
+        // (grips span x≈136..664, triggers to bottom grips span y≈55..472).
+        val contentMinX = 136f
+        val contentW = 528f
+        val contentMinY = 55f
+        val contentH = 417f
 
-        fun sx(v: Float) = originX + v * scaleFactor
-        fun sy(v: Float) = originY + v * scaleFactor
-        fun sd(v: Float) = with(density) { (v * scaleFactor).toDp() }
+        val isLandscapeOrSquare = availWpx >= availHpx
+        val scaleX = availWpx / contentW
+        val scaleY = if (isLandscapeOrSquare) {
+            availHpx / contentH
+        } else {
+            minOf(availHpx / contentH, scaleX * 1.25f)
+        }
+        val originX = -contentMinX * scaleX
+        val originY = if (isLandscapeOrSquare) {
+            -contentMinY * scaleY
+        } else {
+            (availHpx - contentH * scaleY) / 2f - contentMinY * scaleY
+        }
+        // Keep all circular controls (sticks, D-Pad, face symbols, icons) strictly round & thumb-sized.
+        val controlScale = minOf(scaleY * 1.14f, availWpx / 480f)
+
+        fun sx(v: Float) = originX + v * scaleX
+        fun sy(v: Float) = originY + v * scaleY
+        fun sxd(v: Float) = with(density) { (v * scaleX).toDp() }
+        fun syd(v: Float) = with(density) { (v * scaleY).toDp() }
+        fun sc(v: Float) = with(density) { (v * controlScale).toDp() }
 
         // Track live knob displacement for rendering smooth thumb cap offset
         val leftStickX = lx * 14f
@@ -130,9 +149,10 @@ fun DualSenseWhiteSkin(
 
         // 1) Render exact White DualSense SVG artwork via Canvas
         Canvas(modifier = Modifier.fillMaxSize()) {
+            // 1a) Full-screen stretched shell, triggers, LED strips, wraparound panel & touchpad
             withTransform({
                 translate(left = originX, top = originY)
-                scale(scaleX = scaleFactor, scaleY = scaleFactor, pivot = Offset.Zero)
+                scale(scaleX = scaleX, scaleY = scaleY, pivot = Offset.Zero)
             }) {
                 // Soft ground shadow (ellipse cx=400 cy=482 rx=225 ry=18)
                 drawOval(
@@ -141,28 +161,22 @@ fun DualSenseWhiteSkin(
                     size = Size(450f, 36f),
                 )
 
-                // Left & right halves (exact mirrored SVG symmetry about x=400)
-                drawDualSenseHalf(
+                // Left & right shell halves (exact mirrored SVG symmetry about x=400)
+                drawDualSenseShellHalf(
                     lightbarColor = lightbarColor,
                     lightbarBrightness = lightbarBrightness,
                     triggerFill = l2,
                     bumperActive = (buttonsMask and (1 shl 4)) != 0,
-                    stickOffsetX = leftStickX,
-                    stickOffsetY = leftStickY,
-                    stickClickActive = (buttonsMask and (1 shl 10)) != 0,
                 )
                 withTransform({
                     translate(left = 800f, top = 0f)
                     scale(scaleX = -1f, scaleY = 1f, pivot = Offset.Zero)
                 }) {
-                    drawDualSenseHalf(
+                    drawDualSenseShellHalf(
                         lightbarColor = lightbarColor,
                         lightbarBrightness = lightbarBrightness,
                         triggerFill = r2,
                         bumperActive = (buttonsMask and (1 shl 5)) != 0,
-                        stickOffsetX = -rightStickX,
-                        stickOffsetY = rightStickY,
-                        stickClickActive = (buttonsMask and (1 shl 11)) != 0,
                     )
                 }
 
@@ -200,70 +214,124 @@ fun DualSenseWhiteSkin(
                     cubicTo(344f, 84f, 456f, 84f, 498f, 88f)
                 }
                 drawPath(gloss, color = Color.White.copy(alpha = 0.9f), style = Stroke(width = 2.5f, cap = StrokeCap.Round))
+            }
 
-                if (touchActive) {
-                    val tx = 290f + touchX * 220f
-                    val ty = 86f + touchY * 116f
-                    drawCircle(lightbarColor.copy(alpha = 0.28f), radius = 16f, center = Offset(tx, ty))
-                    drawCircle(lightbarColor, radius = 5f, center = Offset(tx, ty))
-                }
+            // 1b) Undistorted circular & precision controls anchored at stretched shell coordinates
+            if (touchActive) {
+                val tx = sx(290f + touchX * 220f)
+                val ty = sy(86f + touchY * 116f)
+                drawCircle(lightbarColor.copy(alpha = 0.28f), radius = 16f * controlScale, center = Offset(tx, ty))
+                drawCircle(lightbarColor, radius = 5f * controlScale, center = Offset(tx, ty))
+            }
 
-                // ====== Speaker Grille (3×5 holes) ======
+            // Left & Right Analog Sticks (L3 / R3) — always perfectly circular
+            drawDualSenseStick(
+                cx = sx(322f),
+                cy = sy(278f),
+                s = controlScale,
+                lightbarColor = lightbarColor,
+                stickOffsetX = leftStickX,
+                stickOffsetY = leftStickY,
+                stickClickActive = (buttonsMask and (1 shl 10)) != 0,
+            )
+            drawDualSenseStick(
+                cx = sx(478f),
+                cy = sy(278f),
+                s = controlScale,
+                lightbarColor = lightbarColor,
+                stickOffsetX = rightStickX,
+                stickOffsetY = rightStickY,
+                stickClickActive = (buttonsMask and (1 shl 11)) != 0,
+            )
+
+            // Center Speaker Grille (3×5 holes), Mute Button & PS Home Bar
+            withTransform({
+                translate(left = sx(400f), top = sy(225f))
+                scale(scaleX = controlScale, scaleY = controlScale, pivot = Offset.Zero)
+            }) {
                 val grilleColor = Color(0xFF3A404C).copy(alpha = 0.85f)
-                for (rowY in listOf(218f, 225f, 232f)) {
-                    for (colX in listOf(380f, 390f, 400f, 410f, 420f)) {
+                for (rowY in listOf(-7f, 0f, 7f)) {
+                    for (colX in listOf(-20f, -10f, 0f, 10f, 20f)) {
                         drawCircle(grilleColor, radius = 1.6f, center = Offset(colX, rowY))
                     }
                 }
+            }
 
-                // ====== Mute Button (amber glow when Gyro disabled/muted) ======
+            withTransform({
+                translate(left = sx(400f), top = sy(258.5f))
+                scale(scaleX = controlScale, scaleY = controlScale, pivot = Offset.Zero)
+            }) {
                 val muteGlow = !gyroEnabled
                 drawRoundRect(
                     color = if (muteGlow) Color(0xFFFFB020) else Color(0xFF2C313B),
-                    topLeft = Offset(388f, 256f),
+                    topLeft = Offset(-12f, -2.5f),
                     size = Size(24f, 5f),
                     cornerRadius = CornerRadius(2.5f, 2.5f),
                 )
                 drawRoundRect(
                     color = Color(0xFF0D0F13),
-                    topLeft = Offset(388f, 256f),
+                    topLeft = Offset(-12f, -2.5f),
                     size = Size(24f, 5f),
                     cornerRadius = CornerRadius(2.5f, 2.5f),
                     style = Stroke(width = 1f),
                 )
+            }
 
-                // ====== PS Button Bar ======
+            withTransform({
+                translate(left = sx(400f), top = sy(309f))
+                scale(scaleX = controlScale, scaleY = controlScale, pivot = Offset.Zero)
+            }) {
                 val psActive = (buttonsMask and (1 shl 12)) != 0
                 drawRoundRect(
                     color = if (psActive) lightbarColor else Color(0xFF20242C),
-                    topLeft = Offset(385f, 306f),
+                    topLeft = Offset(-15f, -3f),
                     size = Size(30f, 6f),
                     cornerRadius = CornerRadius(3f, 3f),
                 )
                 drawLine(
                     color = if (psActive) Color.White else Color(0xFF555E6E),
-                    start = Offset(394f, 309f),
-                    end = Offset(406f, 309f),
+                    start = Offset(-6f, 0f),
+                    end = Offset(6f, 0f),
                     strokeWidth = 1.6f,
                     cap = StrokeCap.Round,
                 )
+            }
 
-                // ====== Create (left -12°) & Options (right +12°) ======
-                drawSmallAngledPill(264f, 134f, -12f, (buttonsMask and (1 shl 8)) != 0, lightbarColor)
-                drawSmallAngledPill(536f, 134f, 12f, (buttonsMask and (1 shl 9)) != 0, lightbarColor)
+            // Create (left -12°) & Options (right +12°)
+            withTransform({
+                translate(left = sx(264f), top = sy(134f))
+                scale(scaleX = controlScale, scaleY = controlScale, pivot = Offset.Zero)
+            }) {
+                drawSmallAngledPill(0f, 0f, -12f, (buttonsMask and (1 shl 8)) != 0, lightbarColor)
+            }
+            withTransform({
+                translate(left = sx(536f), top = sy(134f))
+                scale(scaleX = controlScale, scaleY = controlScale, pivot = Offset.Zero)
+            }) {
+                drawSmallAngledPill(0f, 0f, 12f, (buttonsMask and (1 shl 9)) != 0, lightbarColor)
+            }
 
-                // ====== Sculpted D-Pad (center 226, 206) ======
-                drawDualSenseDPad(226f, 206f, dpadHat, lightbarColor)
+            // Sculpted D-Pad (centered at sx(226), sy(206))
+            withTransform({
+                translate(left = sx(226f), top = sy(206f))
+                scale(scaleX = controlScale, scaleY = controlScale, pivot = Offset.Zero)
+            }) {
+                drawDualSenseDPad(0f, 0f, dpadHat, lightbarColor)
+            }
 
-                // ====== Face Buttons (center 574, 206) ======
-                drawDualSenseFaceButtons(574f, 206f, buttonsMask, lightbarColor)
+            // Face Buttons △ ○ ✕ □ (centered at sx(574), sy(206))
+            withTransform({
+                translate(left = sx(574f), top = sy(206f))
+                scale(scaleX = controlScale, scaleY = controlScale, pivot = Offset.Zero)
+            }) {
+                drawDualSenseFaceButtons(0f, 0f, buttonsMask, lightbarColor)
             }
         }
 
         // 2) Exact Interactive Multi-Touch Hitboxes Mapped to SVG Coordinates
 
-        // Left Shoulder L2 / L1
-        HoldBox(sx(180f), sy(32f), sd(106f), sd(42f), "ps_l2_slider") {
+        // Left Shoulder L2 / L1 (aligned tightly with stretched black shoulder bump, extending to top edge)
+        HoldBox(sx(190f), sy(52f).coerceAtLeast(0f), sxd(92f), syd(32f), "ps_l2_slider") {
             Box(
                 Modifier.fillMaxSize()
                     .pointerInput(Unit) {
@@ -285,12 +353,12 @@ fun DualSenseWhiteSkin(
                     }
             )
         }
-        HoldBox(sx(180f), sy(74f), sd(106f), sd(34f), "ps_l1") {
+        HoldBox(sx(190f), sy(84f), sxd(92f), syd(28f), "ps_l1") {
             PressReleaseSurface(onChange = { onSetBit(1 shl 4, it) })
         }
 
         // Right Shoulder R2 / R1
-        HoldBox(sx(514f), sy(32f), sd(106f), sd(42f), "ps_r2_slider") {
+        HoldBox(sx(518f), sy(52f).coerceAtLeast(0f), sxd(92f), syd(32f), "ps_r2_slider") {
             Box(
                 Modifier.fillMaxSize()
                     .pointerInput(Unit) {
@@ -312,20 +380,20 @@ fun DualSenseWhiteSkin(
                     }
             )
         }
-        HoldBox(sx(514f), sy(74f), sd(106f), sd(34f), "ps_r1") {
+        HoldBox(sx(518f), sy(84f), sxd(92f), syd(28f), "ps_r1") {
             PressReleaseSurface(onChange = { onSetBit(1 shl 5, it) })
         }
 
-        // Create & Options pills
-        HoldBox(sx(242f), sy(110f), sd(44f), sd(48f), "ps_create") {
+        // Create & Options pills (uniform centered hitboxes matching drawn pills)
+        CenteredHitBox(sx(264f), sy(134f), 46f * controlScale, 48f * controlScale, "ps_create") {
             PressReleaseSurface(onChange = { onSetBit(1 shl 8, it) })
         }
-        HoldBox(sx(514f), sy(110f), sd(44f), sd(48f), "ps_options") {
+        CenteredHitBox(sx(536f), sy(134f), 46f * controlScale, 48f * controlScale, "ps_options") {
             PressReleaseSurface(onChange = { onSetBit(1 shl 9, it) })
         }
 
         // Central Touchpad
-        HoldBox(sx(286f), sy(82f), sd(228f), sd(122f), "ps_touchpad") {
+        HoldBox(sx(286f), sy(82f), sxd(228f), syd(122f), "ps_touchpad") {
             Box(
                 Modifier.fillMaxSize()
                     .pointerInput(Unit) {
@@ -345,7 +413,7 @@ fun DualSenseWhiteSkin(
         }
 
         // Mute Button (toggles Gyro Aiming!)
-        HoldBox(sx(372f), sy(242f), sd(56f), sd(32f), "ps_mute_gyro") {
+        CenteredHitBox(sx(400f), sy(258.5f), 56f * controlScale, 32f * controlScale, "ps_mute_gyro") {
             Box(
                 Modifier.fillMaxSize().pointerInput(Unit) {
                     detectTapGestures(onTap = { onToggleGyro() })
@@ -354,49 +422,58 @@ fun DualSenseWhiteSkin(
         }
 
         // PS Home Button
-        HoldBox(sx(370f), sy(290f), sd(60f), sd(38f), "ps_home_button") {
+        CenteredHitBox(sx(400f), sy(309f), 62f * controlScale, 38f * controlScale, "ps_home_button") {
             PressReleaseSurface(onChange = { onSetBit(1 shl 12, it) })
         }
 
-        // D-Pad 4 directional hitboxes (center 226, 206)
-        HoldBox(sx(206f), sy(164f), sd(40f), sd(40f), "ps_dpad_up") { PressReleaseSurface { onSetDpad(0, it) } }
-        HoldBox(sx(206f), sy(208f), sd(40f), sd(40f), "ps_dpad_down") { PressReleaseSurface { onSetDpad(4, it) } }
-        HoldBox(sx(182f), sy(186f), sd(40f), sd(40f), "ps_dpad_left") { PressReleaseSurface { onSetDpad(6, it) } }
-        HoldBox(sx(230f), sy(186f), sd(40f), sd(40f), "ps_dpad_right") { PressReleaseSurface { onSetDpad(2, it) } }
+        // D-Pad 4 directional hitboxes (exact pixel alignment with drawn D-Pad at sx(226), sy(206))
+        val dpadCx = sx(226f)
+        val dpadCy = sy(206f)
+        val dpadOff = 22f * controlScale
+        val dpadHit = 42f * controlScale
+        CenteredHitBox(dpadCx, dpadCy - dpadOff, dpadHit, dpadHit, "ps_dpad_up") { PressReleaseSurface { onSetDpad(0, it) } }
+        CenteredHitBox(dpadCx, dpadCy + dpadOff, dpadHit, dpadHit, "ps_dpad_down") { PressReleaseSurface { onSetDpad(4, it) } }
+        CenteredHitBox(dpadCx - dpadOff, dpadCy, dpadHit, dpadHit, "ps_dpad_left") { PressReleaseSurface { onSetDpad(6, it) } }
+        CenteredHitBox(dpadCx + dpadOff, dpadCy, dpadHit, dpadHit, "ps_dpad_right") { PressReleaseSurface { onSetDpad(2, it) } }
 
-        // Face Symbols △ ○ ✕ □ (center 574, 206)
-        HoldBox(sx(554f), sy(160f), sd(40f), sd(40f), "ps_triangle") { PressReleaseSurface { onSetBit(1 shl 3, it) } }
-        HoldBox(sx(580f), sy(186f), sd(40f), sd(40f), "ps_circle") { PressReleaseSurface { onSetBit(1 shl 1, it) } }
-        HoldBox(sx(554f), sy(212f), sd(40f), sd(40f), "ps_cross") { PressReleaseSurface { onSetBit(1 shl 0, it) } }
-        HoldBox(sx(528f), sy(186f), sd(40f), sd(40f), "ps_square") { PressReleaseSurface { onSetBit(1 shl 2, it) } }
+        // Face Symbols △ ○ ✕ □ (exact pixel alignment with drawn buttons at sx(574), sy(206))
+        val faceCx = sx(574f)
+        val faceCy = sy(206f)
+        val faceOff = 26f * controlScale
+        val faceHit = 44f * controlScale
+        CenteredHitBox(faceCx, faceCy - faceOff, faceHit, faceHit, "ps_triangle") { PressReleaseSurface { onSetBit(1 shl 3, it) } }
+        CenteredHitBox(faceCx + faceOff, faceCy, faceHit, faceHit, "ps_circle") { PressReleaseSurface { onSetBit(1 shl 1, it) } }
+        CenteredHitBox(faceCx, faceCy + faceOff, faceHit, faceHit, "ps_cross") { PressReleaseSurface { onSetBit(1 shl 0, it) } }
+        CenteredHitBox(faceCx - faceOff, faceCy, faceHit, faceHit, "ps_square") { PressReleaseSurface { onSetBit(1 shl 2, it) } }
 
-        // Left Analog Stick (L3) — center (322, 278), drag + double-tap L3 click
+        // Left Analog Stick (L3) — center (sx(322), sy(278)), drag + double-tap L3 click
         StickHitbox(
             centerX = sx(322f),
             centerY = sy(278f),
-            radiusPx = 50f * scaleFactor,
+            radiusPx = 56f * controlScale,
             deadzone = deadzone,
             tag = "ps_left_stick_white",
             onMove = onMoveLeftStick,
             onClick = { down -> onSetBit(1 shl 10, down) },
         )
 
-        // Right Analog Stick (R3) — center (478, 278), drag + double-tap R3 click
+        // Right Analog Stick (R3) — center (sx(478), sy(278)), drag + double-tap R3 click
         StickHitbox(
             centerX = sx(478f),
             centerY = sy(278f),
-            radiusPx = 50f * scaleFactor,
+            radiusPx = 56f * controlScale,
             deadzone = deadzone,
             tag = "ps_right_stick_white",
             onMove = onMoveRightStick,
             onClick = { down -> onSetBit(1 shl 11, down) },
         )
 
-        // 3) Subtle Floating Top Bar Controls (Back, Status, Switch Skin, Settings)
+        // 3) Subtle Floating Corner Controls (kept safely clear of display cutouts & gesture bars)
         Row(
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .padding(10.dp)
+                .safeDrawingPadding()
+                .padding(8.dp)
                 .clip(RoundedCornerShape(50))
                 .background(Color(0xFF0F172A).copy(alpha = 0.85f))
                 .padding(horizontal = 4.dp),
@@ -414,7 +491,8 @@ fun DualSenseWhiteSkin(
         Row(
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(10.dp)
+                .safeDrawingPadding()
+                .padding(8.dp)
                 .heightIn(min = 48.dp)
                 .clip(RoundedCornerShape(50))
                 .background(Color(0xFF0F172A).copy(alpha = 0.85f))
@@ -433,7 +511,8 @@ fun DualSenseWhiteSkin(
         Box(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(12.dp)
+                .safeDrawingPadding()
+                .padding(10.dp)
                 .height(48.dp)
                 .width(72.dp)
                 .clip(RoundedCornerShape(50))
@@ -452,7 +531,8 @@ fun DualSenseWhiteSkin(
         Box(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(12.dp)
+                .safeDrawingPadding()
+                .padding(10.dp)
                 .height(48.dp)
                 .width(72.dp)
                 .clip(RoundedCornerShape(50))
@@ -470,14 +550,11 @@ fun DualSenseWhiteSkin(
     }
 }
 
-private fun DrawScope.drawDualSenseHalf(
+private fun DrawScope.drawDualSenseShellHalf(
     lightbarColor: Color,
     lightbarBrightness: Float,
     triggerFill: Float,
     bumperActive: Boolean,
-    stickOffsetX: Float,
-    stickOffsetY: Float,
-    stickClickActive: Boolean,
 ) {
     // Top black trigger/bumper
     val triggerPath = Path().apply {
@@ -585,41 +662,59 @@ private fun DrawScope.drawDualSenseHalf(
     }
     drawPath(panelMain, brush = blackBrush)
     drawPath(panelGrip, brush = blackBrush)
+}
 
-    // Analog Stick Well & Cap at (322, 278)
-    val wellCenter = Offset(322f, 278f)
-    drawCircle(Color(0xFF101217), radius = 43f, center = wellCenter)
-    drawCircle(if (stickClickActive) lightbarColor else Color(0xFF2A2F38), radius = 43f, center = wellCenter, style = Stroke(width = if (stickClickActive) 3f else 2f))
-    drawCircle(Color(0xFF0B0D10), radius = 38f, center = wellCenter)
+private fun DrawScope.drawDualSenseStick(
+    cx: Float,
+    cy: Float,
+    s: Float,
+    lightbarColor: Color,
+    stickOffsetX: Float,
+    stickOffsetY: Float,
+    stickClickActive: Boolean,
+) {
+    withTransform({
+        translate(left = cx, top = cy)
+        scale(scaleX = s, scaleY = s, pivot = Offset.Zero)
+    }) {
+        drawCircle(Color(0xFF101217), radius = 43f, center = Offset.Zero)
+        drawCircle(
+            if (stickClickActive) lightbarColor else Color(0xFF2A2F38),
+            radius = 43f,
+            center = Offset.Zero,
+            style = Stroke(width = if (stickClickActive) 3f else 2f),
+        )
+        drawCircle(Color(0xFF0B0D10), radius = 38f, center = Offset.Zero)
 
-    val capCenter = Offset(322f + stickOffsetX, 278f + stickOffsetY)
-    drawCircle(
-        brush = Brush.radialGradient(
-            listOf(Color(0xFF3F4552), Color(0xFF232730), Color(0xFF0E1014)),
-            center = capCenter + Offset(-4f, -4f),
-            radius = 32f,
-        ),
-        radius = 28f,
-        center = capCenter,
-    )
-    drawCircle(Color(0xFF0A0C0F), radius = 28f, center = capCenter, style = Stroke(width = 1.5f))
-    drawCircle(
-        color = Color(0xFF4A5160).copy(alpha = 0.75f),
-        radius = 24f,
-        center = capCenter,
-        style = Stroke(width = 2.5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(2.5f, 3.5f))),
-    )
-    drawCircle(
-        brush = Brush.radialGradient(
-            listOf(Color(0xFF0A0B0E), Color(0xFF15181F), Color(0xFF272C36)),
+        val capCenter = Offset(stickOffsetX, stickOffsetY)
+        drawCircle(
+            brush = Brush.radialGradient(
+                listOf(Color(0xFF3F4552), Color(0xFF232730), Color(0xFF0E1014)),
+                center = capCenter + Offset(-4f, -4f),
+                radius = 32f,
+            ),
+            radius = 28f,
             center = capCenter,
-            radius = 20f,
-        ),
-        radius = 19f,
-        center = capCenter,
-    )
-    if (stickClickActive) {
-        drawCircle(lightbarColor.copy(alpha = 0.35f), radius = 16f, center = capCenter)
+        )
+        drawCircle(Color(0xFF0A0C0F), radius = 28f, center = capCenter, style = Stroke(width = 1.5f))
+        drawCircle(
+            color = Color(0xFF4A5160).copy(alpha = 0.75f),
+            radius = 24f,
+            center = capCenter,
+            style = Stroke(width = 2.5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(2.5f, 3.5f))),
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                listOf(Color(0xFF0A0B0E), Color(0xFF15181F), Color(0xFF272C36)),
+                center = capCenter,
+                radius = 20f,
+            ),
+            radius = 19f,
+            center = capCenter,
+        )
+        if (stickClickActive) {
+            drawCircle(lightbarColor.copy(alpha = 0.35f), radius = 16f, center = capCenter)
+        }
     }
 }
 
@@ -749,6 +844,27 @@ private fun HoldBox(
             .offset { IntOffset(xPx.roundToInt(), yPx.roundToInt()) }
             .width(widthDp)
             .height(heightDp)
+            .testTag(tag),
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun CenteredHitBox(
+    cxPx: Float,
+    cyPx: Float,
+    widthPx: Float,
+    heightPx: Float,
+    tag: String,
+    content: @Composable () -> Unit,
+) {
+    val density = LocalDensity.current
+    Box(
+        modifier = Modifier
+            .offset { IntOffset((cxPx - widthPx / 2f).roundToInt(), (cyPx - heightPx / 2f).roundToInt()) }
+            .width(with(density) { widthPx.toDp() })
+            .height(with(density) { heightPx.toDp() })
             .testTag(tag),
     ) {
         content()
