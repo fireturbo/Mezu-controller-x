@@ -1,0 +1,175 @@
+name: Build & Export iOS (IPA)
+
+on:
+  workflow_dispatch:
+    inputs:
+      scheme:
+        description: 'Xcode scheme name (optional - auto-detected if empty)'
+        required: false
+        default: ''
+      export_method:
+        description: 'طريقة التصدير'
+        required: true
+        default: 'development'
+        type: choice
+        options:
+          - development
+          - ad-hoc
+          - app-store
+  push:
+    tags: [ 'v*' ]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ios-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios:
+    name: iOS Archive & IPA
+    runs-on: macos-latest
+    timeout-minutes: 30
+
+    env:
+      HAS_IOS_SIGNING: ${{ secrets.IOS_CERT_BASE64 != '' && secrets.IOS_PROVISION_PROFILE_BASE64 != '' }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Detect iOS / Xcode project
+        id: detect
+        run: |
+          WORKSPACE=$(find . -maxdepth 3 -name "*.xcworkspace" -not -path "*/project.xcworkspace" -not -path "*/Pods/*" | head -n 1 || true)
+          PROJECT=$(find . -maxdepth 3 -name "*.xcodeproj" | head -n 1 || true)
+          if [ -n "$WORKSPACE" ]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+            echo "type=workspace" >> "$GITHUB_OUTPUT"
+            echo "path=$WORKSPACE" >> "$GITHUB_OUTPUT"
+          elif [ -n "$PROJECT" ]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+            echo "type=project" >> "$GITHUB_OUTPUT"
+            echo "path=$PROJECT" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Notice when iOS target is not present yet
+        if: steps.detect.outputs.found != 'true'
+        run: |
+          {
+            echo "## iOS Export Not Available Yet"
+            echo ""
+            echo "This repository is currently a **native Android (Kotlin + Jetpack Compose)** project and does not contain an Xcode project (\`.xcodeproj\` / \`.xcworkspace\`)."
+            echo ""
+            echo "Once you add an iOS target (e.g., **Kotlin Multiplatform \`iosApp/\`**, **SwiftUI**, or **Flutter/React Native \`ios/\`**), re-run this workflow and it will automatically archive and export the \`.ipa\` artifact on macOS."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Select latest stable Xcode
+        if: steps.detect.outputs.found == 'true'
+        run: |
+          xcodebuild -version
+
+      - name: Resolve scheme name
+        if: steps.detect.outputs.found == 'true'
+        id: scheme
+        env:
+          INPUT_SCHEME: ${{ github.event.inputs.scheme }}
+          PROJ_TYPE: ${{ steps.detect.outputs.type }}
+          PROJ_PATH: ${{ steps.detect.outputs.path }}
+        run: |
+          if [ -n "$INPUT_SCHEME" ]; then
+            echo "name=$INPUT_SCHEME" >> "$GITHUB_OUTPUT"
+          elif [ "$PROJ_TYPE" = "workspace" ]; then
+            AUTO=$(xcodebuild -workspace "$PROJ_PATH" -list -json | python3 -c "import sys,json; s=json.load(sys.stdin).get('workspace',{}).get('schemes',[]); print(s[0] if s else '')")
+            echo "name=$AUTO" >> "$GITHUB_OUTPUT"
+          else
+            AUTO=$(xcodebuild -project "$PROJ_PATH" -list -json | python3 -c "import sys,json; s=json.load(sys.stdin).get('project',{}).get('schemes',[]); print(s[0] if s else '')")
+            echo "name=$AUTO" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install Apple signing certificate & provisioning profile (optional)
+        if: steps.detect.outputs.found == 'true' && env.HAS_IOS_SIGNING == 'true'
+        id: signing
+        env:
+          CERT_B64: ${{ secrets.IOS_CERT_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.IOS_CERT_PASSWORD }}
+          PROFILE_B64: ${{ secrets.IOS_PROVISION_PROFILE_BASE64 }}
+          KEYCHAIN_PASSWORD: ${{ secrets.IOS_KEYCHAIN_PASSWORD || 'temp-ci-keychain' }}
+        run: |
+          KEYCHAIN_PATH="$RUNNER_TEMP/build.keychain-db"
+          printf '%s' "$CERT_B64" | base64 -d > "$RUNNER_TEMP/cert.p12"
+          printf '%s' "$PROFILE_B64" | base64 -d > "$RUNNER_TEMP/profile.mobileprovision"
+
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security import "$RUNNER_TEMP/cert.p12" -P "$CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security list-keychain -d user -s "$KEYCHAIN_PATH"
+
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          cp "$RUNNER_TEMP/profile.mobileprovision" "$HOME/Library/MobileDevice/Provisioning Profiles/"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Build unsigned iOS simulator/device archive (when Apple signing secrets are absent)
+        if: steps.detect.outputs.found == 'true' && steps.signing.outputs.signed != 'true'
+        env:
+          PROJ_TYPE: ${{ steps.detect.outputs.type }}
+          PROJ_PATH: ${{ steps.detect.outputs.path }}
+          SCHEME_NAME: ${{ steps.scheme.outputs.name }}
+        run: |
+          FLAG="-project"
+          [ "$PROJ_TYPE" = "workspace" ] && FLAG="-workspace"
+          xcodebuild "$FLAG" "$PROJ_PATH" \
+            -scheme "$SCHEME_NAME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -archivePath "$RUNNER_TEMP/build.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO \
+            archive
+          mkdir -p "$RUNNER_TEMP/export/Payload"
+          cp -R "$RUNNER_TEMP/build.xcarchive/Products/Applications/"*.app "$RUNNER_TEMP/export/Payload/"
+          (cd "$RUNNER_TEMP/export" && zip -qr "$RUNNER_TEMP/app-unsigned.ipa" Payload)
+
+      - name: Build signed iOS IPA (when Apple signing secrets are configured)
+        if: steps.detect.outputs.found == 'true' && steps.signing.outputs.signed == 'true'
+        env:
+          PROJ_TYPE: ${{ steps.detect.outputs.type }}
+          PROJ_PATH: ${{ steps.detect.outputs.path }}
+          SCHEME_NAME: ${{ steps.scheme.outputs.name }}
+          EXPORT_METHOD: ${{ github.event.inputs.export_method || 'development' }}
+        run: |
+          FLAG="-project"
+          [ "$PROJ_TYPE" = "workspace" ] && FLAG="-workspace"
+          xcodebuild "$FLAG" "$PROJ_PATH" \
+            -scheme "$SCHEME_NAME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -archivePath "$RUNNER_TEMP/build.xcarchive" \
+            archive
+
+          printf '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n<dict>\n  <key>method</key>\n  <string>%s</string>\n</dict>\n</plist>\n' "$EXPORT_METHOD" > "$RUNNER_TEMP/ExportOptions.plist"
+
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/build.xcarchive" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist"
+
+      - name: Upload iOS artifact
+        if: steps.detect.outputs.found == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: usb-hub-ios-ipa
+          path: |
+            ${{ runner.temp }}/export/*.ipa
+            ${{ runner.temp }}/app-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Clean up temporary signing files
+        if: always() && steps.detect.outputs.found == 'true'
+        run: |
+          rm -f "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/profile.mobileprovision" "$RUNNER_TEMP/ExportOptions.plist"
+          security delete-keychain "$RUNNER_TEMP/build.keychain-db" 2>/dev/null || true

@@ -1,0 +1,312 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Usb
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.data.PeripheralType
+import com.example.data.TransportMode
+import com.example.ui.components.HardwareActionTile
+import com.example.ui.components.MetricBadge
+import com.example.ui.components.MonoText
+import com.example.ui.components.StatusPill
+import com.example.viewmodel.UsbHubUiState
+
+@Composable
+fun HubScreen(
+    state: UsbHubUiState,
+    isWideScreen: Boolean,
+    onOpenPeripheral: (PeripheralType) -> Unit,
+    onOpenSettings: (PeripheralType) -> Unit,
+    onSelectTransport: (TransportMode) -> Unit,
+    onRefresh: () -> Unit,
+    onToggleTheme: () -> Unit,
+    onOpenSetup: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(if (isWideScreen) 3 else 2),
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        // Hero Banner with generated studio hardware artwork
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(176.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(24.dp))
+                    .clickable(onClick = onOpenSetup)
+                    .testTag("hero_usb_banner"),
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.img_usb_hub_hero_1797920311049),
+                    contentDescription = "هاتف متصل بكابل USB بحاسوب مكتبي",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color(0xFF0B0E14).copy(alpha = 0.25f),
+                                    Color(0xFF0B0E14).copy(alpha = 0.88f),
+                                )
+                            )
+                        ),
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        StatusPill(state = state.connectionState)
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            IconButton(
+                                onClick = onRefresh,
+                                modifier = Modifier.testTag("hub_refresh_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = "تحديث حالة USB",
+                                    tint = Color.White,
+                                )
+                            }
+                            IconButton(
+                                onClick = onToggleTheme,
+                                modifier = Modifier.testTag("hub_theme_toggle"),
+                            ) {
+                                Icon(
+                                    imageVector = if (state.darkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                    contentDescription = "تبديل المظهر",
+                                    tint = Color.White,
+                                )
+                            }
+                        }
+                    }
+
+                    Column {
+                        Text(
+                            text = "محول USB",
+                            style = MaterialTheme.typography.headlineLarge,
+                            color = Color.White,
+                        )
+                        Text(
+                            text = "7 أجهزة كمبيوتر طرفية عبر كابل USB واحد",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color(0xFFD6E2F0),
+                        )
+                    }
+                }
+            }
+        }
+
+        // Live USB Hardware & Transport Bar
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp)),
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Usb,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(
+                                text = "حالة الكابل ووضع التشغيل",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                        MonoText(
+                            text = if (state.hardware.isUsbCablePlugged) "USB PLUGGED" else "NO CABLE",
+                            color = if (state.hardware.isUsbCablePlugged) {
+                                MaterialTheme.colorScheme.secondary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        TransportMode.entries.forEach { mode ->
+                            val selected = state.transportMode == mode
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainer
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.outlineVariant
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                    )
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { onSelectTransport(mode) }
+                                    .testTag("transport_${mode.name.lowercase()}"),
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp)) {
+                                    Text(
+                                        text = mode.labelAr,
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        MetricBadge(
+                            label = "الطاقة",
+                            value = "${state.hardware.batteryLevelPct}%",
+                            accent = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        MetricBadge(
+                            label = "الحزم المرسلة",
+                            value = "${state.packetsSent}",
+                            accent = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        MetricBadge(
+                            label = "منفذ الجسر",
+                            value = ":28900",
+                            accent = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        }
+
+        // Section Heading
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp, bottom = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "الأجهزة الطرفية المتاحة",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                MonoText(
+                    text = "7 MODES",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        // 7 Peripheral Tiles
+        items(PeripheralType.entries, key = { it.id }) { type ->
+            val summary = state.settingsFor(type).summaryBadge()
+            HardwareActionTile(
+                title = type.titleAr,
+                subtitle = type.subtitleAr,
+                accent = type.accent,
+                badge = summary,
+                onClick = { onOpenPeripheral(type) },
+                onSettingsClick = { onOpenSettings(type) },
+                testTag = "peripheral_card_${type.id.lowercase()}",
+            ) {
+                Icon(
+                    imageVector = type.icon,
+                    contentDescription = type.titleAr,
+                    tint = type.accent,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+        }
+
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Spacer(modifier = Modifier.height(12.dp))
+        }
+    }
+}

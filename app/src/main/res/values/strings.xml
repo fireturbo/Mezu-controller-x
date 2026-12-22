@@ -1,0 +1,42 @@
+<resources>
+    <string name="app_name">محول USB</string>
+    <string name="hub_subtitle">بديل متكامل لأدوات التحكم والوسائط عبر كابل USB</string>
+    <string name="nav_devices">الأجهزة</string>
+    <string name="nav_controllers">التحكم</string>
+    <string name="nav_media_net">الشاشة والشبكة</string>
+    <string name="nav_setup">الربط</string>
+
+    <string name="device_mouse">فأرة USB</string>
+    <string name="device_keyboard">لوحة مفاتيح</string>
+    <string name="device_playstation">ذراع بلايستيشن</string>
+    <string name="device_xbox">ذراع Xbox</string>
+    <string name="device_display">شاشة خارجية</string>
+    <string name="device_webcam">كاميرا ويب</string>
+    <string name="device_ethernet">كابل إيثرنت</string>
+
+    <string name="desc_mouse">لوحة لمس دقيقة وفأرة هوائية بالجيروسكوب</string>
+    <string name="desc_keyboard">تخطيط كامل عربي/إنجليزي وماكرو مخصص</string>
+    <string name="desc_playstation">تحكم DualSense مع لمس وجيروسكوب وLightbar</string>
+    <string name="desc_xbox">تحكم Xbox مع زنادات متدرجة ومجاديف P1–P4</string>
+    <string name="desc_display">عارض شاشة كمبيوتر عبر USB مع تمرير اللمس</string>
+    <string name="desc_webcam">بث كاميرا فعلية MJPEG أو وضع UVC المدمج</string>
+    <string name="desc_ethernet">مراقبة حقيقية للشبكة وربط USB Tethering</string>
+
+    <string name="status_connected">متصل عبر USB</string>
+    <string name="status_listening">بانتظار مستقبل الكمبيوتر</string>
+    <string name="status_disconnected">غير متصل</string>
+    <string name="status_root_ready">وضع ConfigFS (روت) متاح</string>
+    <string name="status_bridge_mode">وضع جسر USB (بدون روت)</string>
+    <string name="usb_channel_name">خدمة جسر USB</string>
+    <string name="usb_notification_title">محول USB نشط</string>
+    <string name="usb_notification_text">تم تشغيل جسر النقل عبر كابل USB</string>
+
+    <string name="camera_permission_needed">يلزم إذن الكاميرا لتشغيل كاميرا الويب وبث الإطارات عبر USB.</string>
+    <string name="grant_permission">منح الإذن</string>
+    <string name="settings_title">الإعدادات</string>
+    <string name="save_profile">حفظ الإعدادات</string>
+    <string name="reset_defaults">استعادة الافتراضي</string>
+    <string name="copy_command">نسخ الأمر</string>
+    <string name="copied_toast">تم النسخ إلى الحافظة</string>
+    <string name="back">رجوع</string>
+</resources>
