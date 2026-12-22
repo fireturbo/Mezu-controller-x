@@ -33,11 +33,19 @@ jobs:
           }
           Copy-Item "pc_companion\drivers\windows\*" "$Out\drivers\windows\" -Recurse -Force
 
-          Write-Host "Downloading official Windows ADB Platform Tools..."
-          Invoke-WebRequest -Uri "https://dl.google.com/android/repository/platform-tools-latest-windows.zip" -OutFile "$Out\drivers\windows\platform-tools-latest-windows.zip"
+          if (-not (Test-Path "$Out\drivers\windows\platform-tools-latest-windows.zip")) {
+            Write-Host "Downloading official Windows ADB Platform Tools..."
+            Invoke-WebRequest -Uri "https://dl.google.com/android/repository/platform-tools-latest-windows.zip" -OutFile "$Out\drivers\windows\platform-tools-latest-windows.zip"
+          } else {
+            Write-Host "Using bundled Windows ADB Platform Tools."
+          }
 
-          Write-Host "Downloading official ViGEmBus driver (v1.22.0)..."
-          Invoke-WebRequest -Uri "https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe" -OutFile "$Out\drivers\windows\ViGEmBus_1.22.0_x64_x86_arm64.exe"
+          if (-not (Test-Path "$Out\drivers\windows\ViGEmBus_1.22.0_x64_x86_arm64.exe")) {
+            Write-Host "Downloading official ViGEmBus driver (v1.22.0)..."
+            Invoke-WebRequest -Uri "https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe" -OutFile "$Out\drivers\windows\ViGEmBus_1.22.0_x64_x86_arm64.exe"
+          } else {
+            Write-Host "Using bundled ViGEmBus driver (v1.22.0)."
+          }
 
           Compress-Archive -Path "$Out\*" -DestinationPath "dist\usb-hub-pc-windows.zip" -Force
           Get-Item "dist\usb-hub-pc-windows.zip" | Select-Object Name, Length
@@ -69,9 +77,13 @@ jobs:
           cp -rf pc_companion/drivers/linux/* "$OUT/drivers/linux/"
           chmod +x "$OUT/setup_linux_macos.sh" "$OUT/drivers/linux/install_drivers.sh"
 
-          echo "Downloading official Linux ADB Platform Tools..."
-          curl -fSL -o "$OUT/drivers/linux/platform-tools-latest-linux.zip" \
-            "https://dl.google.com/android/repository/platform-tools-latest-linux.zip"
+          if [ ! -f "$OUT/drivers/linux/platform-tools-latest-linux.zip" ]; then
+            echo "Downloading official Linux ADB Platform Tools..."
+            curl -fSL -o "$OUT/drivers/linux/platform-tools-latest-linux.zip" \
+              "https://dl.google.com/android/repository/platform-tools-latest-linux.zip"
+          else
+            echo "Using bundled Linux ADB Platform Tools."
+          fi
 
           tar -czf dist/usb-hub-pc-linux.tar.gz -C dist usb-hub-pc-linux
           ls -lh dist/usb-hub-pc-linux.tar.gz
@@ -103,9 +115,13 @@ jobs:
           cp -rf pc_companion/drivers/macos/* "$OUT/drivers/macos/"
           chmod +x "$OUT/setup_linux_macos.sh" "$OUT/drivers/macos/install_drivers.sh"
 
-          echo "Downloading official macOS ADB Platform Tools..."
-          curl -fSL -o "$OUT/drivers/macos/platform-tools-latest-darwin.zip" \
-            "https://dl.google.com/android/repository/platform-tools-latest-darwin.zip"
+          if [ ! -f "$OUT/drivers/macos/platform-tools-latest-darwin.zip" ]; then
+            echo "Downloading official macOS ADB Platform Tools..."
+            curl -fSL -o "$OUT/drivers/macos/platform-tools-latest-darwin.zip" \
+              "https://dl.google.com/android/repository/platform-tools-latest-darwin.zip"
+          else
+            echo "Using bundled macOS ADB Platform Tools."
+          fi
 
           tar -czf dist/usb-hub-pc-macos.tar.gz -C dist usb-hub-pc-macos
           ls -lh dist/usb-hub-pc-macos.tar.gz
