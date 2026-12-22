@@ -1,9 +1,8 @@
 pynput>=1.7.6
+vgamepad>=0.1.0; sys_platform == "win32"
 mss>=9.0.1
-Pillow>=10.0.0
-# اختياري على ويندوز لتفعيل ذراعي Xbox و PlayStation بشكل فعلي (يتطلب تثبيت ViGEmBus):
-vgamepad>=0.1.0; platform_system == "Windows"
-# اختياري لتحويل كاميرا الهاتف إلى كاميرا ويب افتراضية داخل Zoom / Discord / Teams:
+pillow>=10.0.0
+numpy>=1.26.0
 opencv-python>=4.8.0
-numpy>=1.24.0
 pyvirtualcam>=0.11.0
+pyperclip>=1.8.2

@@ -619,13 +619,11 @@ internal fun AnalogTriggerPad(
                 .fillMaxWidth(value.coerceIn(0f, 1f))
                 .background(accent.copy(alpha = 0.42f)),
         )
-        Row(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center,
         ) {
             Text(label, fontWeight = FontWeight.Bold, color = Color.White, fontSize = 13.sp)
-            MonoText("${(value * 100).toInt()}%", color = accent)
         }
     }
 }

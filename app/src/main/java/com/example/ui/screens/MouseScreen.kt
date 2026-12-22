@@ -68,8 +68,6 @@ fun MouseScreen(
     val haptic = LocalHapticFeedback.current
     val accent = PeripheralType.MOUSE.accent
     var airMouseActive by remember(settings.gyroAirMouse) { mutableStateOf(settings.gyroAirMouse) }
-    var lastDx by remember { mutableIntStateOf(0) }
-    var lastDy by remember { mutableIntStateOf(0) }
     var touchPos by remember { mutableStateOf<Offset?>(null) }
     var dragLock by remember { mutableStateOf(false) }
 
@@ -83,8 +81,6 @@ fun MouseScreen(
                 val dx = (-gz * scale).roundToInt()
                 val dy = (-gx * scale).roundToInt()
                 if (abs(dx) > 0 || abs(dy) > 0) {
-                    lastDx = dx
-                    lastDy = dy
                     onSendMouse(if (dragLock) leftBit else 0, dx, dy, 0, 0)
                 }
             }
@@ -109,7 +105,6 @@ fun MouseScreen(
             title = "فأرة USB / لوحة اللمس",
             accent = accent,
             connectionState = connectionState,
-            telemetryText = "${settings.dpi} DPI • ${settings.pollingRateHz}Hz • Δ($lastDx,$lastDy)",
             onBack = onBack,
             onOpenSettings = onOpenSettings,
         )
@@ -195,8 +190,6 @@ fun MouseScreen(
                                     val dx = (amount.x * mult).roundToInt()
                                     val dy = (amount.y * mult).roundToInt()
                                     if (dx != 0 || dy != 0) {
-                                        lastDx = dx
-                                        lastDy = dy
                                         onSendMouse(if (dragLock) leftBit else 0, dx, dy, 0, 0)
                                     }
                                 },

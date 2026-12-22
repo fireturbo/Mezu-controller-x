@@ -111,7 +111,7 @@ fun PeripheralHeaderBar(
     title: String,
     accent: Color,
     connectionState: ConnectionState,
-    telemetryText: String,
+    telemetryText: String = "",
     onBack: (() -> Unit)? = null,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
@@ -162,20 +162,11 @@ fun PeripheralHeaderBar(
                     )
                 }
                 Spacer(modifier = Modifier.height(2.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    MonoText(
-                        text = telemetryText,
-                        color = accent,
-                    )
-                    Text(
-                        text = "• ${connectionState.labelAr}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                Text(
+                    text = connectionState.labelAr,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = accent,
+                )
             }
 
             IconButton(

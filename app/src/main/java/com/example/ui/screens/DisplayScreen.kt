@@ -88,7 +88,6 @@ fun DisplayScreen(
             title = "شاشة خارجية عبر USB",
             accent = accent,
             connectionState = connectionState,
-            telemetryText = "${settings.resolution} • ${if (liveFps > 0) "$liveFps fps" else "${settings.targetFps}Hz"} • :${settings.port}",
             onBack = onBack,
             onOpenSettings = onOpenSettings,
         )
@@ -166,26 +165,6 @@ fun DisplayScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
-                        )
-                    }
-                }
-
-                // Telemetry HUD Overlay
-                if (settings.showTelemetryOverlay) {
-                    Row(
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(10.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color.Black.copy(alpha = 0.65f))
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        MonoText(if (liveFrameSize != "--") liveFrameSize else settings.resolution, color = accent)
-                        MonoText("$liveFps FPS", color = Color.White)
-                        MonoText(
-                            if (liveBitrateMbps > 0f) "%.1f Mbps".format(liveBitrateMbps) else "${settings.bitrateMbps} Mbps",
-                            color = Color(0xFF94A3B8),
                         )
                     }
                 }

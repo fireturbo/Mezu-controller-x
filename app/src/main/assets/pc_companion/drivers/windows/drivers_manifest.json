@@ -1,0 +1,22 @@
+{
+  "os": "windows",
+  "drivers": [
+    {
+      "id": "adb_platform_tools",
+      "name": "Android Platform Tools (ADB)",
+      "filename": "platform-tools-latest-windows.zip",
+      "url": "https://dl.google.com/android/repository/platform-tools-latest-windows.zip",
+      "winget_id": "Google.PlatformTools",
+      "required_for": "التعرف التلقائي على الهاتف وفتح أنفاق USB"
+    },
+    {
+      "id": "vigembus",
+      "name": "ViGEmBus Virtual Gamepad Driver (v1.22.0)",
+      "filename": "ViGEmBus_1.22.0_x64_x86_arm64.exe",
+      "url": "https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe",
+      "winget_id": "Nefarius.ViGEmBus",
+      "required_for": "تعريف ذراعي Xbox 360 وPlayStation DualShock 4 كعتاد حقيقي أمام Windows والألعاب"
+    }
+  ],
+  "notes": "عند التصدير من GitHub يقوم الـ Workflow بتنزيل هذه التعريفات الرسمية تلقائياً داخل هذا المجلد فقط لحزمة Windows."
+}

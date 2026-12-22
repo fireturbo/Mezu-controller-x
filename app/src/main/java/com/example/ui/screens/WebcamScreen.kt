@@ -132,7 +132,6 @@ fun WebcamScreen(
             title = "كاميرا ويب USB",
             accent = accent,
             connectionState = connectionState,
-            telemetryText = "${settings.resolution} • ${settings.targetFps}fps • :${settings.streamPort}",
             onBack = onBack,
             onOpenSettings = onOpenSettings,
         )
@@ -295,7 +294,7 @@ fun WebcamScreen(
                                 .background(accent.copy(alpha = 0.85f))
                                 .padding(horizontal = 10.dp, vertical = 4.dp),
                         ) {
-                            MonoText("LIVE MJPEG • $viewerCount VIEWER", color = Color.White)
+                            MonoText("LIVE MJPEG", color = Color.White)
                         }
                     }
                 }

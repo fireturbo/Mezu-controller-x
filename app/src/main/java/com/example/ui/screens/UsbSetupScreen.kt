@@ -165,7 +165,7 @@ fun UsbSetupScreen(
                 ) {
                     Text("بوابة التثبيت التلقائي للكمبيوتر (:28903)", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                     MonoText(
-                        text = if (installerRunning) "ACTIVE • $installerDownloads DL" else "OFF",
+                        text = if (installerRunning) "ACTIVE" else "OFF",
                         color = if (installerRunning) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }

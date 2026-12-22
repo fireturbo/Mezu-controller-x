@@ -1,0 +1,14 @@
+{
+  "os": "macos",
+  "drivers": [
+    {
+      "id": "adb_platform_tools",
+      "name": "Android Platform Tools (ADB)",
+      "filename": "platform-tools-latest-darwin.zip",
+      "url": "https://dl.google.com/android/repository/platform-tools-latest-darwin.zip",
+      "brew_cask": "android-platform-tools",
+      "required_for": "التعرف التلقائي على الهاتف وفتح أنفاق USB"
+    }
+  ],
+  "notes": "على macOS امنح Terminal / Python صلاحية Accessibility من System Settings -> Privacy & Security لتمكين التحكم بالماوس والكيبورد."
+}

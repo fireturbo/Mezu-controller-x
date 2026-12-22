@@ -1,0 +1,139 @@
+name: Build & Export PC Companion (Per-OS Drivers)
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pc-companion-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package-windows:
+    name: Windows Bundle (+ Windows Drivers)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Assemble Windows package with ONLY drivers/windows
+        shell: pwsh
+        run: |
+          $Out = "dist\usb-hub-pc-windows"
+          New-Item -ItemType Directory -Force -Path "$Out\drivers\windows" | Out-Null
+
+          foreach ($f in @("usb_hub_pc.py","config.py","driver_manager.py","adb_watcher.py","devices.py","requirements.txt","INSTALL_WINDOWS.bat","UNINSTALL_WINDOWS.bat","start_usb_hub.bat","install_usb_hub_windows.ps1","README_AR.md")) {
+            Copy-Item "pc_companion\$f" "$Out\$f" -Force
+          }
+          Copy-Item "pc_companion\drivers\windows\*" "$Out\drivers\windows\" -Recurse -Force
+
+          Write-Host "Downloading official Windows ADB Platform Tools..."
+          Invoke-WebRequest -Uri "https://dl.google.com/android/repository/platform-tools-latest-windows.zip" -OutFile "$Out\drivers\windows\platform-tools-latest-windows.zip"
+
+          Write-Host "Downloading official ViGEmBus driver (v1.22.0)..."
+          Invoke-WebRequest -Uri "https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe" -OutFile "$Out\drivers\windows\ViGEmBus_1.22.0_x64_x86_arm64.exe"
+
+          Compress-Archive -Path "$Out\*" -DestinationPath "dist\usb-hub-pc-windows.zip" -Force
+          Get-Item "dist\usb-hub-pc-windows.zip" | Select-Object Name, Length
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: usb-hub-pc-windows
+          path: dist/usb-hub-pc-windows.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  package-linux:
+    name: Linux Bundle (+ Linux Drivers)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Assemble Linux package with ONLY drivers/linux
+        run: |
+          OUT="dist/usb-hub-pc-linux"
+          mkdir -p "$OUT/drivers/linux"
+
+          for f in usb_hub_pc.py config.py driver_manager.py adb_watcher.py devices.py requirements.txt setup_linux_macos.sh README_AR.md; do
+            cp -f "pc_companion/$f" "$OUT/$f"
+          done
+          cp -rf pc_companion/drivers/linux/* "$OUT/drivers/linux/"
+          chmod +x "$OUT/setup_linux_macos.sh" "$OUT/drivers/linux/install_drivers.sh"
+
+          echo "Downloading official Linux ADB Platform Tools..."
+          curl -fSL -o "$OUT/drivers/linux/platform-tools-latest-linux.zip" \
+            "https://dl.google.com/android/repository/platform-tools-latest-linux.zip"
+
+          tar -czf dist/usb-hub-pc-linux.tar.gz -C dist usb-hub-pc-linux
+          ls -lh dist/usb-hub-pc-linux.tar.gz
+
+      - name: Upload Linux artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: usb-hub-pc-linux
+          path: dist/usb-hub-pc-linux.tar.gz
+          if-no-files-found: error
+          retention-days: 30
+
+  package-macos:
+    name: macOS Bundle (+ macOS Drivers)
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Assemble macOS package with ONLY drivers/macos
+        run: |
+          OUT="dist/usb-hub-pc-macos"
+          mkdir -p "$OUT/drivers/macos"
+
+          for f in usb_hub_pc.py config.py driver_manager.py adb_watcher.py devices.py requirements.txt setup_linux_macos.sh README_AR.md; do
+            cp -f "pc_companion/$f" "$OUT/$f"
+          done
+          cp -rf pc_companion/drivers/macos/* "$OUT/drivers/macos/"
+          chmod +x "$OUT/setup_linux_macos.sh" "$OUT/drivers/macos/install_drivers.sh"
+
+          echo "Downloading official macOS ADB Platform Tools..."
+          curl -fSL -o "$OUT/drivers/macos/platform-tools-latest-darwin.zip" \
+            "https://dl.google.com/android/repository/platform-tools-latest-darwin.zip"
+
+          tar -czf dist/usb-hub-pc-macos.tar.gz -C dist usb-hub-pc-macos
+          ls -lh dist/usb-hub-pc-macos.tar.gz
+
+      - name: Upload macOS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: usb-hub-pc-macos
+          path: dist/usb-hub-pc-macos.tar.gz
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    name: Attach OS Bundles to GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [package-windows, package-linux, package-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all OS artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+
+      - name: Publish to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release-assets/usb-hub-pc-windows/usb-hub-pc-windows.zip
+            release-assets/usb-hub-pc-linux/usb-hub-pc-linux.tar.gz
+            release-assets/usb-hub-pc-macos/usb-hub-pc-macos.tar.gz
+          generate_release_notes: true

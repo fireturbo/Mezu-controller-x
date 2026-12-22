@@ -110,7 +110,6 @@ fun KeyboardScreen(
             title = "لوحة مفاتيح USB",
             accent = accent,
             connectionState = connectionState,
-            telemetryText = "${if (isArabicLayer) "AR" else "EN"} • ${settings.repeatRateHz} cps",
             onBack = onBack,
             onOpenSettings = onOpenSettings,
         )

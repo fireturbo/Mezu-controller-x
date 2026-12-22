@@ -1,34 +1,63 @@
 #!/usr/bin/env bash
-set -e
+set -euo pipefail
 
 echo "====================================================="
-echo "  محول USB — مثبّت Linux / macOS التلقائي"
+echo "   محول USB — تثبيت برنامج الكمبيوتر (Linux / macOS)"
 echo "====================================================="
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 INSTALL_DIR="$HOME/.local/share/usb-hub-control"
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-mkdir -p "$INSTALL_DIR"
+BIN_DIR="$HOME/.local/bin"
+mkdir -p "$INSTALL_DIR" "$BIN_DIR"
 
-cp "$SCRIPT_DIR/usb_hub_pc.py" "$SCRIPT_DIR/requirements.txt" "$SCRIPT_DIR/README_AR.md" "$INSTALL_DIR/" 2>/dev/null || true
-
-if ! command -v adb >/dev/null 2>&1; then
-  echo "[!] أداة adb غير مثبتة. ثبّتها عبر:"
-  echo "    Ubuntu/Debian: sudo apt install -y adb python3-venv python3-tk"
-  echo "    macOS: brew install android-platform-tools python-tk"
+# 1) تحديد النظام ونسخ مجلد التعريفات الخاص به فقط ثم تثبيته
+if [[ "$(uname)" == "Darwin" ]]; then
+  OS_KEY="macos"
+else
+  OS_KEY="linux"
 fi
 
-echo "[1/2] إنشاء بيئة Python افتراضية وتثبيت المكتبات..."
-python3 -m venv "$INSTALL_DIR/.venv"
-"$INSTALL_DIR/.venv/bin/pip" install --upgrade pip
-"$INSTALL_DIR/.venv/bin/pip" install pynput mss Pillow opencv-python numpy || true
+if [[ -d "$SCRIPT_DIR/drivers/$OS_KEY" ]]; then
+  mkdir -p "$INSTALL_DIR/drivers/$OS_KEY"
+  cp -rf "$SCRIPT_DIR/drivers/$OS_KEY/"* "$INSTALL_DIR/drivers/$OS_KEY/"
+  if [[ -f "$INSTALL_DIR/drivers/$OS_KEY/install_drivers.sh" ]]; then
+    chmod +x "$INSTALL_DIR/drivers/$OS_KEY/install_drivers.sh"
+    bash "$INSTALL_DIR/drivers/$OS_KEY/install_drivers.sh"
+  fi
+fi
 
-echo "[2/2] إنشاء أمر تشغيل سريع..."
-BIN_DIR="$HOME/.local/bin"
-mkdir -p "$BIN_DIR"
+# 2) نسخ جميع ملفات البرنامج
+for f in usb_hub_pc.py config.py driver_manager.py adb_watcher.py devices.py requirements.txt README_AR.md; do
+  if [[ -f "$SCRIPT_DIR/$f" ]]; then
+    cp -f "$SCRIPT_DIR/$f" "$INSTALL_DIR/$f"
+  fi
+done
+
+# 3) تثبيت مكتبات Python
+python3 -m pip install --upgrade pip || true
+python3 -m pip install --break-system-packages -r "$INSTALL_DIR/requirements.txt" || python3 -m pip install -r "$INSTALL_DIR/requirements.txt"
+
+# 4) إنشاء أمر التشغيل usb-hub-control
 cat > "$BIN_DIR/usb-hub-control" <<EOF
 #!/usr/bin/env bash
-exec "$INSTALL_DIR/.venv/bin/python" "$INSTALL_DIR/usb_hub_pc.py" "\$@"
+exec python3 "$INSTALL_DIR/usb_hub_pc.py" "\$@"
 EOF
 chmod +x "$BIN_DIR/usb-hub-control"
 
-echo "✓ اكتمل التثبيت! شغّل البرنامج بالأمر: usb-hub-control"
+# 5) إنشاء اختصار تطبيق على Linux
+if [[ "$(uname)" == "Linux" ]]; then
+  mkdir -p "$HOME/.local/share/applications"
+  cat > "$HOME/.local/share/applications/usb-hub-control.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=USB Hub Control
+Comment=محول USB — مركز التحكم وبث الشاشة والأذرع
+Exec=$BIN_DIR/usb-hub-control
+Terminal=false
+Categories=Utility;HardwareSettings;
+EOF
+fi
+
+echo ""
+echo "[✓] اكتمل التثبيت بنجاح داخل: $INSTALL_DIR"
+echo "لتشغيل البرنامج: $BIN_DIR/usb-hub-control"

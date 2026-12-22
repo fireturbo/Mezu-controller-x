@@ -37,12 +37,27 @@ class UsbInstallerServer(private val context: Context) {
 
     private val bundledFiles = listOf(
         "usb_hub_pc.py",
+        "config.py",
+        "driver_manager.py",
+        "adb_watcher.py",
+        "devices.py",
         "install_usb_hub_windows.ps1",
         "INSTALL_WINDOWS.bat",
+        "UNINSTALL_WINDOWS.bat",
         "setup_linux_macos.sh",
         "start_usb_hub.bat",
         "requirements.txt",
         "README_AR.md",
+        "drivers/windows/drivers_manifest.json",
+        "drivers/windows/install_drivers.ps1",
+        "drivers/windows/README_AR.md",
+        "drivers/linux/drivers_manifest.json",
+        "drivers/linux/install_drivers.sh",
+        "drivers/linux/99-usb-hub-control.rules",
+        "drivers/linux/README_AR.md",
+        "drivers/macos/drivers_manifest.json",
+        "drivers/macos/install_drivers.sh",
+        "drivers/macos/README_AR.md",
     )
 
     fun start(port: Int = INSTALLER_PORT) {

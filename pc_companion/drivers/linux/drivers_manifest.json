@@ -1,0 +1,23 @@
+{
+  "os": "linux",
+  "drivers": [
+    {
+      "id": "adb_platform_tools",
+      "name": "Android Platform Tools (ADB)",
+      "filename": "platform-tools-latest-linux.zip",
+      "url": "https://dl.google.com/android/repository/platform-tools-latest-linux.zip",
+      "required_for": "التعرف التلقائي على الهاتف وفتح أنفاق USB"
+    },
+    {
+      "id": "udev_rules",
+      "name": "USB Hub Control udev rules (uinput + Android USB)",
+      "filename": "99-usb-hub-control.rules",
+      "required_for": "صلاحيات USB و/dev/uinput بدون تشغيل البرنامج بصلاحية root"
+    }
+  ],
+  "system_packages": {
+    "apt": ["python3", "python3-pip", "python3-tk", "adb", "v4l2loopback-dkms", "xdotool", "unzip"],
+    "dnf": ["python3", "python3-pip", "python3-tkinter", "android-tools", "xdotool", "unzip"],
+    "pacman": ["python", "python-pip", "tk", "android-tools", "xdotool", "unzip"]
+  }
+}

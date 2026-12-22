@@ -66,7 +66,6 @@ fun EthernetScreen(
             title = "كابل إيثرنت USB (${settings.protocol})",
             accent = accent,
             connectionState = connectionState,
-            telemetryText = "${settings.protocol} • MTU ${settings.mtu} • ${settings.ipMode}",
             onBack = onBack,
             onOpenSettings = onOpenSettings,
         )

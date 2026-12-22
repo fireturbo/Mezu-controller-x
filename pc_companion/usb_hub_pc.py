@@ -1,698 +1,603 @@
 """
-محول USB — برنامج الكمبيوتر الشامل (Windows / Linux / macOS)
-يتصل بالهاتف عبر كابل USB (ADB Forward) ويوفر وظائف حقيقية مطابقة للعتاد الأصلي:
-  1. الفأرة: حركة، أزرار (يسار/يمين/أوسط/السابق/التالي)، سحب وإفلات، تمرير عمودي وأفقي
-  2. لوحة المفاتيح: جميع مفاتيح HID + اختصارات + نص عربي/إنجليزي (مع لصق الحافظة الذكي)
-  3. ذراع PlayStation (DualShock 4 عبر ViGEmBus): عصي تناظرية، L3/R3، D-Pad، L2/R2، Touchpad، واهتزاز راجع للهاتف!
-  4. ذراع Xbox (Xbox 360 عبر ViGEmBus): عصي تناظرية، LS/RS، D-Pad، LT/RT، A/B/X/Y، LB/RB، واهتزاز راجع للهاتف!
-  5. بث شاشة الكمبيوتر إلى الهاتف (mss + JPEG عبر TCP:28902) مع اختيار الشاشة والتحكم باللمس
-  6. كاميرا ويب افتراضية حقيقية (CameraX MJPEG -> pyvirtualcam داخل Zoom/Discord/OBS)
+محول USB — برنامج الكمبيوتر المتكامل (Windows / Linux / macOS)
+واجهة حديثة متعددة التبويبات:
+  1. الرئيسية والاتصال: اكتشاف الهاتف تلقائياً عبر USB، طلب فتح التطبيق، والتحكم بجميع الأوضاع
+  2. التعريفات والتثبيت: فحص وتثبيت تلقائي لـ ADB وتعريف ViGEmBus وحزم Python
+  3. الماوس والكيبورد: ضبط الحساسية، التمرير، عكس المحاور، التبديل، واللصق العربي الذكي
+  4. الأذرع (PS4 / Xbox): ضبط المنطقة الميتة، الحساسية، الاهتزاز، تسجيل/فصل الذراعين واختبار الاهتزاز
+  5. الشاشة والكاميرا: اختيار الشاشة، الدقة، FPS، الجودة، اللمس، وانعكاس الكاميرا الافتراضية
+  6. السجل: سجل تشخيصي واضح
 """
 
 from __future__ import annotations
 
-import io
+import os
 import queue
-import socket
-import struct
-import subprocess
 import sys
 import threading
 import time
 import webbrowser
-from dataclasses import dataclass
-from typing import Optional
+from pathlib import Path
+from typing import List
 
-# ----- Optional real OS control libraries -----
-try:
-    from pynput.mouse import Button as MouseButton, Controller as MouseController
-    from pynput.keyboard import Key as KbKey, Controller as KeyboardController
-    HAS_PYNPUT = True
-except Exception:
-    HAS_PYNPUT = False
-    MouseButton = None
-    MouseController = None
-    KbKey = None
-    KeyboardController = None
-
-try:
-    import vgamepad as vg
-    HAS_VGAMEPAD = True
-except Exception:
-    HAS_VGAMEPAD = False
-    vg = None
-
-try:
-    import mss
-    from PIL import Image
-    HAS_SCREEN = True
-except Exception:
-    HAS_SCREEN = False
-    mss = None
-    Image = None
-
-try:
-    import cv2
-    import pyvirtualcam
-    HAS_VCAM = True
-except Exception:
-    HAS_VCAM = False
-    cv2 = None
-    pyvirtualcam = None
+from adb_watcher import AdbDevice, PhoneUsbWatcher, forward_ports_for_device, list_adb_devices, request_launch_phone_app
+from config import CONFIG_FILE, AppConfig, load_config, save_config
+from driver_manager import (
+    inspect_all_components,
+    install_python_packages,
+    install_system_drivers,
+    open_windows_game_controllers,
+)
+from devices import WEBCAM_PORT, UsbHubPcEngine, list_monitors
 
 try:
     import tkinter as tk
-    from tkinter import ttk, scrolledtext
+    from tkinter import ttk, scrolledtext, messagebox
     HAS_TK = True
 except Exception:
     HAS_TK = False
 
-# ----- Protocol Constants (MUST match HidProtocol.kt) -----
-MAGIC = 0x55
-FEEDBACK_MAGIC = 0xAA
-PKT_RUMBLE_FEEDBACK = 0x01
-
-PKT_MOUSE = 0x01
-PKT_KEYBOARD_KEY = 0x02
-PKT_KEYBOARD_TEXT = 0x03
-PKT_GAMEPAD_PS = 0x04
-PKT_GAMEPAD_XBOX = 0x05
-PKT_DISPLAY_TOUCH = 0x06
-PKT_HEARTBEAT = 0x07
-PKT_DISPLAY_CONFIG = 0x08
-
-MOD_CTRL = 0x01
-MOD_SHIFT = 0x02
-MOD_ALT = 0x04
-MOD_META = 0x08
-
-HID_PORT = 28900
-WEBCAM_PORT = 28901
-DISPLAY_PORT = 28902
+# Theme palette matching the Android app
+BG_DARK = "#0B0E14"
+BG_CARD = "#131822"
+BG_ELEV = "#1A2230"
+ACCENT_CYAN = "#00D4FF"
+ACCENT_GREEN = "#10E88A"
+ACCENT_AMBER = "#F59E0B"
+ACCENT_RED = "#F43F5E"
+TEXT_MAIN = "#F0F4FA"
+TEXT_DIM = "#9AA8BF"
 
 
-def build_hid_key_map():
-    if not HAS_PYNPUT:
-        return {}
-    m = {
-        0x28: KbKey.enter,
-        0x29: KbKey.esc,
-        0x2A: KbKey.backspace,
-        0x2B: KbKey.tab,
-        0x2C: KbKey.space,
-        0x39: KbKey.caps_lock,
-        0x46: KbKey.print_screen,
-        0x4A: KbKey.home,
-        0x4B: KbKey.page_up,
-        0x4C: KbKey.delete,
-        0x4D: KbKey.end,
-        0x4E: KbKey.page_down,
-        0x4F: KbKey.right,
-        0x50: KbKey.left,
-        0x51: KbKey.down,
-        0x52: KbKey.up,
-        0x3A: KbKey.f1, 0x3B: KbKey.f2, 0x3C: KbKey.f3, 0x3D: KbKey.f4,
-        0x3E: KbKey.f5, 0x3F: KbKey.f6, 0x40: KbKey.f7, 0x41: KbKey.f8,
-        0x42: KbKey.f9, 0x43: KbKey.f10, 0x44: KbKey.f11, 0x45: KbKey.f12,
-        0xE9: getattr(KbKey, "media_volume_up", None),
-        0xEA: getattr(KbKey, "media_volume_down", None),
-        0xE2: getattr(KbKey, "media_volume_mute", None),
-        0xCD: getattr(KbKey, "media_play_pause", None),
-        0x2D: "-", 0x2E: "=", 0x2F: "[", 0x30: "]", 0x31: "\\",
-        0x33: ";", 0x34: "'", 0x35: "`", 0x36: ",", 0x37: ".", 0x38: "/",
-        0x27: "0", 0x1E: "1", 0x1F: "2", 0x20: "3", 0x21: "4",
-        0x22: "5", 0x23: "6", 0x24: "7", 0x25: "8", 0x26: "9",
-    }
-    for i in range(26):
-        m[0x04 + i] = chr(ord("a") + i)
-    return {k: v for k, v in m.items() if v is not None}
+class UsbHubDesktopApp:
+    def __init__(self, root: tk.Tk):
+        self.root = root
+        self.root.title("محول USB — مركز التحكم بالكمبيوتر")
+        self.root.geometry("920x680")
+        self.root.minsize(820, 600)
+        self.root.configure(bg=BG_DARK)
 
+        self.cfg: AppConfig = load_config()
+        self.log_q: queue.Queue[str] = queue.Queue()
+        self.detected_devices: List[AdbDevice] = []
+        self.selected_serial = tk.StringVar(value=self.cfg.general.preferred_serial)
 
-HID_KEY_MAP = build_hid_key_map()
-
-
-@dataclass
-class StreamConfig:
-    width: int = 1280
-    height: int = 720
-    fps: int = 30
-    quality: int = 65
-    monitor_index: int = 1
-
-
-def recv_exact(sock: socket.socket, n: int) -> bytes:
-    buf = bytearray()
-    while len(buf) < n:
-        chunk = sock.recv(n - len(buf))
-        if not chunk:
-            raise ConnectionError("USB stream closed")
-        buf.extend(chunk)
-    return bytes(buf)
-
-
-def run_adb_forwards(log_fn) -> bool:
-    ok_all = True
-    for port in (HID_PORT, WEBCAM_PORT, DISPLAY_PORT, 28903):
-        try:
-            res = subprocess.run(
-                ["adb", "forward", f"tcp:{port}", f"tcp:{port}"],
-                capture_output=True,
-                text=True,
-                timeout=8,
-            )
-            if res.returncode != 0:
-                ok_all = False
-                log_fn(f"[ADB] خطأ منفذ {port}: {res.stderr.strip() or res.stdout.strip()}")
-        except FileNotFoundError:
-            log_fn("[ADB] أمر adb غير موجود في PATH — ثبّت Android Platform Tools.")
-            return False
-        except Exception as exc:
-            log_fn(f"[ADB] تعذر توجيه المنفذ {port}: {exc}")
-            ok_all = False
-    if ok_all:
-        log_fn("[ADB] تم فتح أنفاق USB بنجاح (28900 / 28901 / 28902 / 28903).")
-    return ok_all
-
-
-class HidInjector:
-    """Translates binary HID packets into real OS input events + routes game rumble back to phone."""
-
-    def __init__(self, log_fn, send_feedback_fn):
-        self.log = log_fn
-        self.send_feedback = send_feedback_fn
-        self.mouse = MouseController() if HAS_PYNPUT else None
-        self.keyboard = KeyboardController() if HAS_PYNPUT else None
-        self.prev_mouse_btns = 0
-        self.xbox_pad = None
-        self.ds4_pad = None
-        self.monitor_rect = {"left": 0, "top": 0, "width": 1920, "height": 1080}
-        self._detect_monitor(1)
-
-    def _detect_monitor(self, idx: int):
-        if HAS_SCREEN:
-            try:
-                with mss.mss() as sct:
-                    safe = idx if idx < len(sct.monitors) else (1 if len(sct.monitors) > 1 else 0)
-                    self.monitor_rect = dict(sct.monitors[safe])
-            except Exception:
-                pass
-
-    def _on_xbox_rumble(self, client, target, large_motor, small_motor, led_number, user_data):
-        self.send_feedback(int(large_motor), int(small_motor))
-
-    def _on_ds4_rumble(self, client, target, large_motor, small_motor, color, user_data):
-        self.send_feedback(int(large_motor), int(small_motor))
-
-    def _ensure_xbox(self):
-        if not HAS_VGAMEPAD:
-            return None
-        if self.xbox_pad is None:
-            try:
-                self.xbox_pad = vg.VX360Gamepad()
-                try:
-                    self.xbox_pad.register_notification(callback_function=self._on_xbox_rumble)
-                except Exception:
-                    pass
-                self.log("[XBOX] تم تسجيل ذراع Xbox 360 حقيقية مع دعم اهتزاز اللعبة.")
-            except Exception as exc:
-                self.log(f"[XBOX] فشل إنشاء الذراع (هل ViGEmBus مثبت؟): {exc}")
-        return self.xbox_pad
-
-    def _ensure_ds4(self):
-        if not HAS_VGAMEPAD:
-            return None
-        if self.ds4_pad is None:
-            try:
-                self.ds4_pad = vg.VDS4Gamepad()
-                try:
-                    self.ds4_pad.register_notification(callback_function=self._on_ds4_rumble)
-                except Exception:
-                    pass
-                self.log("[PS] تم تسجيل ذراع DualShock 4 حقيقية مع دعم اهتزاز اللعبة.")
-            except Exception as exc:
-                self.log(f"[PS] فشل إنشاء الذراع (هل ViGEmBus مثبت؟): {exc}")
-        return self.ds4_pad
-
-    def handle_mouse(self, payload: bytes):
-        btns, dx, dy, wv, wh = struct.unpack(">Bhhhh", payload)
-        if not self.mouse:
-            return
-        if dx != 0 or dy != 0:
-            self.mouse.move(dx, dy)
-        if wv != 0 or wh != 0:
-            self.mouse.scroll(wh, -wv)
-
-        btn_map = [
-            (0x01, MouseButton.left),
-            (0x02, MouseButton.right),
-            (0x04, MouseButton.middle),
-        ]
-        if hasattr(MouseButton, "x1"):
-            btn_map.append((0x08, MouseButton.x1))
-        if hasattr(MouseButton, "x2"):
-            btn_map.append((0x10, MouseButton.x2))
-
-        for mask, button in btn_map:
-            was = (self.prev_mouse_btns & mask) != 0
-            now = (btns & mask) != 0
-            if now and not was:
-                self.mouse.press(button)
-            elif was and not now:
-                self.mouse.release(button)
-        self.prev_mouse_btns = btns
-
-    def handle_key(self, payload: bytes):
-        mod, hid_code, down = struct.unpack(">BHB", payload)
-        if not self.keyboard:
-            return
-        key_obj = HID_KEY_MAP.get(hid_code)
-        if key_obj is None:
-            return
-        mod_keys = []
-        if mod & MOD_CTRL:
-            mod_keys.append(KbKey.ctrl)
-        if mod & MOD_SHIFT:
-            mod_keys.append(KbKey.shift)
-        if mod & MOD_ALT:
-            mod_keys.append(KbKey.alt)
-        if mod & MOD_META:
-            mod_keys.append(KbKey.cmd)
-
-        if down:
-            for mk in mod_keys:
-                self.keyboard.press(mk)
-            self.keyboard.press(key_obj)
-        else:
-            self.keyboard.release(key_obj)
-            for mk in reversed(mod_keys):
-                self.keyboard.release(mk)
-
-    def handle_text(self, payload: bytes):
-        text = payload.decode("utf-8", errors="ignore")
-        if not self.keyboard or not text:
-            return
-        try:
-            self.keyboard.type(text)
-        except Exception:
-            # Fallback clipboard paste for Arabic/Unicode if keyboard layout refuses direct typing
-            if HAS_TK:
-                try:
-                    tmp = tk.Tk()
-                    tmp.withdraw()
-                    tmp.clipboard_clear()
-                    tmp.clipboard_append(text)
-                    tmp.update()
-                    tmp.destroy()
-                    self.keyboard.press(KbKey.ctrl)
-                    self.keyboard.press("v")
-                    self.keyboard.release("v")
-                    self.keyboard.release(KbKey.ctrl)
-                except Exception as exc:
-                    self.log(f"[KEY] تعذر كتابة النص: {exc}")
-
-    def handle_xbox(self, payload: bytes):
-        btns, hat, lx, ly, rx, ry, lt, rt = struct.unpack(">IBhhhhBB", payload)
-        pad = self._ensure_xbox()
-        if pad is None:
-            return
-        pad.reset()
-        bit_map = [
-            (1 << 0, vg.XUSB_BUTTON.XUSB_GAMEPAD_A),
-            (1 << 1, vg.XUSB_BUTTON.XUSB_GAMEPAD_B),
-            (1 << 2, vg.XUSB_BUTTON.XUSB_GAMEPAD_X),
-            (1 << 3, vg.XUSB_BUTTON.XUSB_GAMEPAD_Y),
-            (1 << 4, vg.XUSB_BUTTON.XUSB_GAMEPAD_LEFT_SHOULDER),
-            (1 << 5, vg.XUSB_BUTTON.XUSB_GAMEPAD_RIGHT_SHOULDER),
-            (1 << 6, vg.XUSB_BUTTON.XUSB_GAMEPAD_BACK),
-            (1 << 7, vg.XUSB_BUTTON.XUSB_GAMEPAD_START),
-            (1 << 8, vg.XUSB_BUTTON.XUSB_GAMEPAD_LEFT_THUMB),
-            (1 << 9, vg.XUSB_BUTTON.XUSB_GAMEPAD_RIGHT_THUMB),
-            (1 << 10, vg.XUSB_BUTTON.XUSB_GAMEPAD_GUIDE),
-        ]
-        for bit, xbtn in bit_map:
-            if btns & bit:
-                pad.press_button(button=xbtn)
-        if hat in (0, 1, 7):
-            pad.press_button(vg.XUSB_BUTTON.XUSB_GAMEPAD_DPAD_UP)
-        if hat in (3, 4, 5):
-            pad.press_button(vg.XUSB_BUTTON.XUSB_GAMEPAD_DPAD_DOWN)
-        if hat in (5, 6, 7):
-            pad.press_button(vg.XUSB_BUTTON.XUSB_GAMEPAD_DPAD_LEFT)
-        if hat in (1, 2, 3):
-            pad.press_button(vg.XUSB_BUTTON.XUSB_GAMEPAD_DPAD_RIGHT)
-        pad.left_joystick(x_value=lx, y_value=-ly)
-        pad.right_joystick(x_value=rx, y_value=-ry)
-        pad.left_trigger(value=lt)
-        pad.right_trigger(value=rt)
-        pad.update()
-
-    def handle_playstation(self, payload: bytes):
-        if len(payload) < 15:
-            return
-        btns, hat, lx, ly, rx, ry, l2, r2 = struct.unpack(">IBhhhhBB", payload[:15])
-        pad = self._ensure_ds4()
-        if pad is None:
-            return
-        pad.reset()
-        bit_map = [
-            (1 << 0, vg.DS4_BUTTONS.DS4_BUTTON_CROSS),
-            (1 << 1, vg.DS4_BUTTONS.DS4_BUTTON_CIRCLE),
-            (1 << 2, vg.DS4_BUTTONS.DS4_BUTTON_SQUARE),
-            (1 << 3, vg.DS4_BUTTONS.DS4_BUTTON_TRIANGLE),
-            (1 << 4, vg.DS4_BUTTONS.DS4_BUTTON_SHOULDER_LEFT),
-            (1 << 5, vg.DS4_BUTTONS.DS4_BUTTON_SHOULDER_RIGHT),
-            (1 << 8, vg.DS4_BUTTONS.DS4_BUTTON_SHARE),
-            (1 << 9, vg.DS4_BUTTONS.DS4_BUTTON_OPTIONS),
-            (1 << 10, vg.DS4_BUTTONS.DS4_BUTTON_THUMB_LEFT),
-            (1 << 11, vg.DS4_BUTTONS.DS4_BUTTON_THUMB_RIGHT),
-        ]
-        for bit, dbtn in bit_map:
-            if btns & bit:
-                pad.press_button(button=dbtn)
-        if btns & (1 << 12):
-            pad.press_special_button(vg.DS4_SPECIAL_BUTTONS.DS4_SPECIAL_BUTTON_PS)
-        hat_map = {
-            0: vg.DS4_DPAD_DIRECTIONS.DS4_BUTTON_DPAD_NORTH,
-            1: vg.DS4_DPAD_DIRECTIONS.DS4_BUTTON_DPAD_NORTHEAST,
-            2: vg.DS4_DPAD_DIRECTIONS.DS4_BUTTON_DPAD_EAST,
-            3: vg.DS4_DPAD_DIRECTIONS.DS4_BUTTON_DPAD_SOUTHEAST,
-            4: vg.DS4_DPAD_DIRECTIONS.DS4_BUTTON_DPAD_SOUTH,
-            5: vg.DS4_DPAD_DIRECTIONS.DS4_BUTTON_DPAD_SOUTHWEST,
-            6: vg.DS4_DPAD_DIRECTIONS.DS4_BUTTON_DPAD_WEST,
-            7: vg.DS4_DPAD_DIRECTIONS.DS4_BUTTON_DPAD_NORTHWEST,
+        self.status_vars = {
+            "PHONE": tk.StringVar(value="بانتظار كابل USB"),
+            "HID": tk.StringVar(value="متوقف"),
+            "DISPLAY": tk.StringVar(value="متوقف"),
+            "VCAM": tk.StringVar(value="متوقف"),
         }
-        if hat in hat_map:
-            pad.directional_pad(direction=hat_map[hat])
-        pad.left_joystick(x_value=lx, y_value=-ly)
-        pad.right_joystick(x_value=rx, y_value=-ry)
-        pad.left_trigger(value=l2)
-        pad.right_trigger(value=r2)
-        pad.update()
 
-        # Optional DS4 Touchpad coordinates -> PC cursor when touching DualSense pad
-        if len(payload) >= 24 and self.mouse:
-            touch_active, tx, ty = struct.unpack(">BHH", payload[19:24])
-            if touch_active:
-                px = int(self.monitor_rect["left"] + (tx / 1920.0) * self.monitor_rect["width"])
-                py = int(self.monitor_rect["top"] + (ty / 942.0) * self.monitor_rect["height"])
-                self.mouse.position = (px, py)
+        self.engine = UsbHubPcEngine(lambda: self.cfg, self.enqueue_log, self.set_status)
+        self.watcher = PhoneUsbWatcher(
+            get_settings_fn=lambda: self.cfg.general,
+            log_fn=self.enqueue_log,
+            on_devices_changed=lambda devs: self.root.after(0, lambda: self._update_devices_ui(devs)),
+            on_phone_ready=self._on_phone_auto_detected,
+        )
 
-    def handle_display_touch(self, payload: bytes):
-        action, nx, ny = struct.unpack(">BHH", payload)
-        if not self.mouse:
-            return
-        x = int(self.monitor_rect["left"] + (nx / 10000.0) * self.monitor_rect["width"])
-        y = int(self.monitor_rect["top"] + (ny / 10000.0) * self.monitor_rect["height"])
-        if action in (0, 2):
-            self.mouse.position = (x, y)
-            if action == 0:
-                self.mouse.press(MouseButton.left)
-        elif action == 1:
-            self.mouse.release(MouseButton.left)
+        self._setup_styles()
+        self._build_layout()
+        self._pump_logs()
+        self.refresh_drivers_view()
 
+        self.watcher.start()
+        if self.cfg.general.auto_connect_on_detect:
+            self.engine.start_hid()
 
-class UsbHubPcEngine:
-    def __init__(self, log_fn, on_status_fn):
-        self.log = log_fn
-        self.on_status = on_status_fn
-        self._active_hid_sock: Optional[socket.socket] = None
-        self._sock_lock = threading.Lock()
-        self.injector = HidInjector(log_fn, self.send_rumble_feedback)
-        self.stream_cfg = StreamConfig()
-        self.running_hid = False
-        self.running_display = False
-        self.running_vcam = False
+        self.root.protocol("WM_DELETE_WINDOW", self._on_close)
+        self.enqueue_log("تم تشغيل برنامج «محول USB». وصّل هاتفك بكابل USB مع تفعيل تصحيح أخطاء USB.")
 
-    def send_rumble_feedback(self, large_motor: int, small_motor: int):
-        packet = struct.pack(">BBBB", FEEDBACK_MAGIC, PKT_RUMBLE_FEEDBACK, large_motor & 0xFF, small_motor & 0xFF)
-        with self._sock_lock:
-            if self._active_hid_sock is not None:
-                try:
-                    self._active_hid_sock.sendall(packet)
-                except Exception:
-                    pass
-
-    def start_hid(self):
-        if self.running_hid:
-            return
-        self.running_hid = True
-        threading.Thread(target=self._hid_loop, daemon=True).start()
-
-    def stop_hid(self):
-        self.running_hid = False
-
-    def _hid_loop(self):
-        while self.running_hid:
-            try:
-                self.on_status("HID", "جاري الاتصال...")
-                with socket.create_connection(("127.0.0.1", HID_PORT), timeout=4) as sock:
-                    sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-                    sock.settimeout(None)
-                    with self._sock_lock:
-                        self._active_hid_sock = sock
-                    self.on_status("HID", "متصل عبر USB ✓")
-                    self.log("[HID] متصل بالهاتف — التحكم الحقيقي والاهتزاز الراجع مفعّلان!")
-                    while self.running_hid:
-                        hdr = recv_exact(sock, 5)
-                        magic, ver, ptype, plen = struct.unpack(">BBBH", hdr)
-                        if magic != MAGIC:
-                            continue
-                        payload = recv_exact(sock, plen) if plen > 0 else b""
-                        if ptype == PKT_MOUSE:
-                            self.injector.handle_mouse(payload)
-                        elif ptype == PKT_KEYBOARD_KEY:
-                            self.injector.handle_key(payload)
-                        elif ptype == PKT_KEYBOARD_TEXT:
-                            self.injector.handle_text(payload)
-                        elif ptype == PKT_GAMEPAD_PS:
-                            self.injector.handle_playstation(payload)
-                        elif ptype == PKT_GAMEPAD_XBOX:
-                            self.injector.handle_xbox(payload)
-                        elif ptype == PKT_DISPLAY_TOUCH:
-                            self.injector.handle_display_touch(payload)
-                        elif ptype == PKT_DISPLAY_CONFIG and len(payload) >= 6:
-                            w, h, fps, q = struct.unpack(">HHBB", payload[:6])
-                            self.stream_cfg.width = max(480, min(2560, w))
-                            self.stream_cfg.height = max(360, min(1440, h))
-                            self.stream_cfg.fps = max(10, min(60, fps))
-                            self.stream_cfg.quality = max(30, min(95, q))
-                            self.log(f"[DISPLAY] تحديث إعدادات البث من الهاتف: {w}x{h} @ {fps}fps Q={q}")
-            except Exception as exc:
-                self.on_status("HID", "غير متصل")
-                with self._sock_lock:
-                    self._active_hid_sock = None
-                if self.running_hid:
-                    self.log(f"[HID] انتظار إعادة الاتصال... ({exc})")
-                    time.sleep(2.0)
-
-    def set_monitor_index(self, idx: int):
-        self.stream_cfg.monitor_index = idx
-        self.injector._detect_monitor(idx)
-
-    def start_display_stream(self):
-        if not HAS_SCREEN:
-            self.log("[DISPLAY] يجب تثبيت mss و Pillow: pip install mss pillow")
-            return
-        if self.running_display:
-            return
-        self.running_display = True
-        threading.Thread(target=self._display_loop, daemon=True).start()
-
-    def stop_display_stream(self):
-        self.running_display = False
-        self.on_status("DISPLAY", "متوقف")
-
-    def _display_loop(self):
-        with mss.mss() as sct:
-            while self.running_display:
-                try:
-                    self.on_status("DISPLAY", "بانتظار الهاتف...")
-                    with socket.create_connection(("127.0.0.1", DISPLAY_PORT), timeout=4) as sock:
-                        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-                        self.on_status("DISPLAY", "يبث الشاشة ✓")
-                        self.log(f"[DISPLAY] بدأ بث الشاشة رقم {self.stream_cfg.monitor_index}")
-                        while self.running_display:
-                            t0 = time.perf_counter()
-                            mon_idx = self.stream_cfg.monitor_index
-                            if mon_idx >= len(sct.monitors):
-                                mon_idx = 1 if len(sct.monitors) > 1 else 0
-                            mon = sct.monitors[mon_idx]
-                            raw = sct.grab(mon)
-                            img = Image.frombytes("RGB", raw.size, raw.bgra, "raw", "BGRX")
-                            img.thumbnail((self.stream_cfg.width, self.stream_cfg.height), Image.BILINEAR)
-                            buf = io.BytesIO()
-                            img.save(buf, format="JPEG", quality=self.stream_cfg.quality, optimize=False)
-                            jpg = buf.getvalue()
-                            sock.sendall(struct.pack(">I", len(jpg)) + jpg)
-                            elapsed = time.perf_counter() - t0
-                            target = 1.0 / max(1, self.stream_cfg.fps)
-                            if elapsed < target:
-                                time.sleep(target - elapsed)
-                except Exception as exc:
-                    self.on_status("DISPLAY", "إعادة الاتصال...")
-                    if self.running_display:
-                        self.log(f"[DISPLAY] {exc}")
-                        time.sleep(2.0)
-
-    def start_virtual_webcam(self):
-        if not HAS_VCAM:
-            self.log("[VCAM] ثبّت: pip install opencv-python numpy pyvirtualcam")
-            return
-        if self.running_vcam:
-            return
-        self.running_vcam = True
-        threading.Thread(target=self._vcam_loop, daemon=True).start()
-
-    def stop_virtual_webcam(self):
-        self.running_vcam = False
-        self.on_status("VCAM", "متوقف")
-
-    def _vcam_loop(self):
-        cap = cv2.VideoCapture(f"http://127.0.0.1:{WEBCAM_PORT}/")
-        if not cap.isOpened():
-            self.log("[VCAM] تأكد من تشغيل «بدء بث USB» داخل شاشة كاميرا الويب في الهاتف.")
-            self.running_vcam = False
-            self.on_status("VCAM", "فشل الفتح")
-            return
-        w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)) or 1280
-        h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)) or 720
+    def _setup_styles(self):
+        style = ttk.Style()
         try:
-            with pyvirtualcam.Camera(width=w, height=h, fps=30) as cam:
-                self.on_status("VCAM", f"يبث ({w}x{h}) ✓")
-                self.log(f"[VCAM] كاميرا ويب افتراضية جاهزة: {cam.device}")
-                while self.running_vcam:
-                    ret, frame = cap.read()
-                    if not ret:
-                        time.sleep(0.05)
-                        continue
-                    cam.send(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
-                    cam.sleep_until_next_frame()
-        except Exception as exc:
-            self.log(f"[VCAM] خطأ: {exc}")
-        finally:
-            cap.release()
-            self.running_vcam = False
-            self.on_status("VCAM", "متوقف")
-
-
-def launch_gui():
-    root = tk.Tk()
-    root.title("محول USB — برنامج الكمبيوتر الحقيقي")
-    root.geometry("800x600")
-    root.configure(bg="#0B0E14")
-
-    log_q: queue.Queue[str] = queue.Queue()
-    status_vars = {
-        "HID": tk.StringVar(value="غير متصل"),
-        "DISPLAY": tk.StringVar(value="متوقف"),
-        "VCAM": tk.StringVar(value="متوقف"),
-    }
-
-    def enqueue_log(msg: str):
-        log_q.put(f"[{time.strftime('%H:%M:%S')}] {msg}\n")
-
-    def set_status(key: str, val: str):
-        root.after(0, lambda: status_vars[key].set(val))
-
-    engine = UsbHubPcEngine(enqueue_log, set_status)
-
-    header = tk.Frame(root, bg="#131822", padx=16, pady=12)
-    header.pack(fill="x")
-    tk.Label(header, text="محول USB — تحكم فعلي + اهتزاز راجع + بث شاشة", bg="#131822", fg="#00D4FF", font=("Segoe UI", 14, "bold")).pack(anchor="e")
-    deps = (
-        f"Mouse/KB (pynput): {'✓' if HAS_PYNPUT else '✗'}  |  "
-        f"Xbox/PS4 (vgamepad): {'✓' if HAS_VGAMEPAD else '✗'}  |  "
-        f"Display (mss): {'✓' if HAS_SCREEN else '✗'}  |  "
-        f"Webcam (pyvirtualcam): {'✓' if HAS_VCAM else '✗'}"
-    )
-    tk.Label(header, text=deps, bg="#131822", fg="#9AA8BF", font=("Consolas", 9)).pack(anchor="e", pady=(4, 0))
-
-    controls = tk.Frame(root, bg="#0B0E14", padx=16, pady=10)
-    controls.pack(fill="x")
-
-    def btn(parent, text, bg, fg, cmd):
-        return tk.Button(parent, text=text, bg=bg, fg=fg, relief="flat", padx=12, pady=8, font=("Segoe UI", 10, "bold"), command=cmd)
-
-    r1 = tk.Frame(controls, bg="#0B0E14")
-    r1.pack(fill="x", pady=4)
-    btn(r1, "1) فتح أنفاق ADB USB", "#00D4FF", "#001F29", lambda: threading.Thread(target=run_adb_forwards, args=(enqueue_log,), daemon=True).start()).pack(side="right", padx=4)
-    btn(r1, "تشغيل التحكم الفعلي (ماوس/كيبورد/أذرع)", "#10E88A", "#002112", engine.start_hid).pack(side="right", padx=4)
-    btn(r1, "إيقاف التحكم", "#222C3E", "#F0F4FA", engine.stop_hid).pack(side="right", padx=4)
-
-    r2 = tk.Frame(controls, bg="#0B0E14")
-    r2.pack(fill="x", pady=4)
-    btn(r2, "تشغيل بث الشاشة للهاتف", "#F59E0B", "#071019", engine.start_display_stream).pack(side="right", padx=4)
-    btn(r2, "إيقاف البث", "#222C3E", "#F0F4FA", engine.stop_display_stream).pack(side="right", padx=4)
-    btn(r2, "كاميرا افتراضية (VCAM)", "#F43F5E", "#FFFFFF", engine.start_virtual_webcam).pack(side="right", padx=4)
-    btn(r2, "فتح الكاميرا", "#1A2230", "#F0F4FA", lambda: webbrowser.open(f"http://127.0.0.1:{WEBCAM_PORT}/")).pack(side="right", padx=4)
-
-    cfg = tk.Frame(root, bg="#131822", padx=16, pady=8)
-    cfg.pack(fill="x", padx=16)
-
-    res_var = tk.StringVar(value="1280x720")
-    fps_var = tk.IntVar(value=30)
-    qual_var = tk.IntVar(value=65)
-    mon_var = tk.IntVar(value=1)
-
-    def apply_cfg(*_):
-        try:
-            w, h = map(int, res_var.get().split("x"))
-            engine.stream_cfg.width = w
-            engine.stream_cfg.height = h
-            engine.stream_cfg.fps = fps_var.get()
-            engine.stream_cfg.quality = qual_var.get()
-            engine.set_monitor_index(mon_var.get())
+            style.theme_use("clam")
         except Exception:
             pass
+        style.configure("TNotebook", background=BG_DARK, borderwidth=0)
+        style.configure("TNotebook.Tab", background=BG_CARD, foreground=TEXT_DIM, padding=(14, 8), font=("Segoe UI", 10, "bold"))
+        style.map("TNotebook.Tab", background=[("selected", BG_ELEV)], foreground=[("selected", ACCENT_CYAN)])
+        style.configure("TFrame", background=BG_DARK)
+        style.configure("Card.TFrame", background=BG_CARD)
 
-    tk.Label(cfg, text="الشاشة:", bg="#131822", fg="#F0F4FA").pack(side="right", padx=(8, 2))
-    tk.Spinbox(cfg, from_=1, to=4, textvariable=mon_var, width=3, command=apply_cfg).pack(side="right", padx=4)
-    tk.Label(cfg, text="الدقة:", bg="#131822", fg="#F0F4FA").pack(side="right", padx=(10, 2))
-    ttk.Combobox(cfg, textvariable=res_var, values=["854x480", "1280x720", "1600x900", "1920x1080"], width=10, state="readonly").pack(side="right", padx=4)
-    res_var.trace_add("write", apply_cfg)
-    tk.Label(cfg, text="FPS:", bg="#131822", fg="#F0F4FA").pack(side="right", padx=(10, 2))
-    tk.Spinbox(cfg, from_=10, to=60, textvariable=fps_var, width=4, command=apply_cfg).pack(side="right", padx=4)
-    tk.Label(cfg, text="الجودة:", bg="#131822", fg="#F0F4FA").pack(side="right", padx=(10, 2))
-    tk.Spinbox(cfg, from_=30, to=95, textvariable=qual_var, width=4, command=apply_cfg).pack(side="right", padx=4)
+    def enqueue_log(self, msg: str):
+        self.log_q.put(f"[{time.strftime('%H:%M:%S')}] {msg}\n")
 
-    stat_frame = tk.Frame(root, bg="#0B0E14", padx=16, pady=6)
-    stat_frame.pack(fill="x")
-    for label, key, color in [("التحكم HID", "HID", "#00D4FF"), ("بث الشاشة", "DISPLAY", "#F59E0B"), ("الكاميرا VCAM", "VCAM", "#F43F5E")]:
-        box = tk.Frame(stat_frame, bg="#1A2230", padx=10, pady=6)
-        box.pack(side="right", expand=True, fill="x", padx=4)
-        tk.Label(box, text=label, bg="#1A2230", fg="#9AA8BF", font=("Segoe UI", 9)).pack()
-        tk.Label(box, textvariable=status_vars[key], bg="#1A2230", fg=color, font=("Segoe UI", 10, "bold")).pack()
+    def set_status(self, key: str, val: str):
+        self.root.after(0, lambda: self.status_vars[key].set(val))
 
-    log_box = scrolledtext.ScrolledText(root, bg="#07090E", fg="#D6E2F0", font=("Consolas", 9), relief="flat", padx=10, pady=10)
-    log_box.pack(fill="both", expand=True, padx=16, pady=(4, 14))
+    def _btn(self, parent, text, bg, fg, cmd, width=None):
+        kw = {"width": width} if width else {}
+        return tk.Button(
+            parent,
+            text=text,
+            bg=bg,
+            fg=fg,
+            activebackground=bg,
+            activeforeground=fg,
+            relief="flat",
+            padx=12,
+            pady=8,
+            cursor="hand2",
+            font=("Segoe UI", 9, "bold"),
+            command=cmd,
+            **kw,
+        )
 
-    def pump():
-        while not log_q.empty():
-            log_box.insert("end", log_q.get_nowait())
-            log_box.see("end")
-        root.after(150, pump)
+    def _card(self, parent, title: str):
+        frame = tk.Frame(parent, bg=BG_CARD, padx=16, pady=12, highlightbackground="#253044", highlightthickness=1)
+        frame.pack(fill="x", padx=14, pady=(10, 0))
+        tk.Label(frame, text=title, bg=BG_CARD, fg=ACCENT_CYAN, font=("Segoe UI", 11, "bold")).pack(anchor="e", pady=(0, 8))
+        return frame
 
-    enqueue_log("جاهز! يدعم الماوس (5 أزرار + سحب + تمرير)، الكيبورد (عربي/إنجليزي)، Xbox وPS4 (مع L3/R3 واهتزاز راجع للهاتف)، وبث الشاشة والكاميرا الافتراضية.")
-    pump()
-    root.mainloop()
+    def _build_layout(self):
+        # Clean static header (no jittering/moving numbers)
+        header = tk.Frame(self.root, bg=BG_CARD, padx=18, pady=14, highlightbackground="#253044", highlightthickness=1)
+        header.pack(fill="x")
+        tk.Label(header, text="محول USB — مركز التحكم بالكمبيوتر", bg=BG_CARD, fg=TEXT_MAIN, font=("Segoe UI", 15, "bold")).pack(anchor="e")
+        tk.Label(
+            header,
+            text="تثبيت تلقائي للتعريفات • اكتشاف الهاتف وطلب الاتصال • تحكم فعلي بالماوس والكيبورد والأذرع والشاشة والكاميرا",
+            bg=BG_CARD,
+            fg=TEXT_DIM,
+            font=("Segoe UI", 9),
+        ).pack(anchor="e", pady=(2, 0))
+
+        self.nb = ttk.Notebook(self.root)
+        self.nb.pack(fill="both", expand=True, padx=10, pady=10)
+
+        self.tab_home = ttk.Frame(self.nb)
+        self.tab_drivers = ttk.Frame(self.nb)
+        self.tab_mk = ttk.Frame(self.nb)
+        self.tab_pads = ttk.Frame(self.nb)
+        self.tab_media = ttk.Frame(self.nb)
+        self.tab_log = ttk.Frame(self.nb)
+
+        self.nb.add(self.tab_home, text="الرئيسية والاتصال")
+        self.nb.add(self.tab_drivers, text="التعريفات والتثبيت")
+        self.nb.add(self.tab_mk, text="الماوس والكيبورد")
+        self.nb.add(self.tab_pads, text="الأذرع (PS4 / Xbox)")
+        self.nb.add(self.tab_media, text="الشاشة والكاميرا")
+        self.nb.add(self.tab_log, text="السجل")
+
+        self._build_home_tab()
+        self._build_drivers_tab()
+        self._build_mk_tab()
+        self._build_pads_tab()
+        self._build_media_tab()
+        self._build_log_tab()
+
+    # -------------------- TAB 1: HOME & CONNECTION --------------------
+    def _build_home_tab(self):
+        # Status strip
+        stat = tk.Frame(self.tab_home, bg=BG_DARK)
+        stat.pack(fill="x", padx=14, pady=(12, 0))
+        for title, key, color in [
+            ("الهاتف (USB)", "PHONE", ACCENT_GREEN),
+            ("التحكم HID", "HID", ACCENT_CYAN),
+            ("بث الشاشة", "DISPLAY", ACCENT_AMBER),
+            ("الكاميرا الافتراضية", "VCAM", ACCENT_RED),
+        ]:
+            box = tk.Frame(stat, bg=BG_CARD, padx=10, pady=10, highlightbackground="#253044", highlightthickness=1)
+            box.pack(side="right", expand=True, fill="x", padx=4)
+            tk.Label(box, text=title, bg=BG_CARD, fg=TEXT_DIM, font=("Segoe UI", 9)).pack()
+            tk.Label(box, textvariable=self.status_vars[key], bg=BG_CARD, fg=color, font=("Segoe UI", 10, "bold")).pack(pady=(2, 0))
+
+        # Phone detection card
+        phone_card = self._card(self.tab_home, "الهواتف المكتشفة عبر كابل USB")
+        self.devices_listbox = tk.Listbox(
+            phone_card,
+            height=4,
+            bg="#07090E",
+            fg=TEXT_MAIN,
+            selectbackground=ACCENT_CYAN,
+            selectforeground="#001F29",
+            font=("Segoe UI", 10),
+            relief="flat",
+        )
+        self.devices_listbox.pack(fill="x", pady=(0, 8))
+
+        p_btns = tk.Frame(phone_card, bg=BG_CARD)
+        p_btns.pack(fill="x")
+        self._btn(p_btns, "طلب الاتصال وفتح التطبيق على الهاتف", ACCENT_GREEN, "#002112", self.action_request_phone_connect).pack(side="right", padx=4)
+        self._btn(p_btns, "تحديث البحث عن الهاتف", ACCENT_CYAN, "#001F29", self.action_scan_devices).pack(side="right", padx=4)
+        self._btn(p_btns, "فتح أنفاق ADB يدوياً", BG_ELEV, TEXT_MAIN, self.action_manual_forward).pack(side="right", padx=4)
+
+        # General auto-connect checkboxes
+        opts = tk.Frame(phone_card, bg=BG_CARD)
+        opts.pack(fill="x", pady=(10, 0))
+        self.v_auto_detect = tk.BooleanVar(value=self.cfg.general.auto_detect_phone)
+        self.v_auto_launch = tk.BooleanVar(value=self.cfg.general.auto_launch_phone_app)
+        self.v_auto_connect = tk.BooleanVar(value=self.cfg.general.auto_connect_on_detect)
+        for text, var in [
+            ("اكتشاف الهاتف تلقائياً عند توصيل الكابل", self.v_auto_detect),
+            ("فتح تطبيق «محول USB» على الهاتف تلقائياً", self.v_auto_launch),
+            ("بدء جسر التحكم تلقائياً", self.v_auto_connect),
+        ]:
+            tk.Checkbutton(
+                opts, text=text, variable=var, bg=BG_CARD, fg=TEXT_MAIN, selectcolor=BG_ELEV,
+                activebackground=BG_CARD, activeforeground=TEXT_MAIN, command=self._save_general_opts,
+            ).pack(anchor="e")
+
+        # Main control card
+        ctrl_card = self._card(self.tab_home, "تشغيل وإيقاف الأجهزة الافتراضية")
+        r1 = tk.Frame(ctrl_card, bg=BG_CARD)
+        r1.pack(fill="x", pady=4)
+        self._btn(r1, "تشغيل التحكم (ماوس / كيبورد / أذرع)", ACCENT_CYAN, "#001F29", self.engine.start_hid).pack(side="right", padx=4)
+        self._btn(r1, "إيقاف التحكم", BG_ELEV, TEXT_MAIN, self.engine.stop_hid).pack(side="right", padx=4)
+        self._btn(r1, "اختبار اهتزاز الهاتف", BG_ELEV, ACCENT_AMBER, self.engine.test_rumble).pack(side="right", padx=4)
+
+        r2 = tk.Frame(ctrl_card, bg=BG_CARD)
+        r2.pack(fill="x", pady=6)
+        self._btn(r2, "تشغيل بث الشاشة للهاتف", ACCENT_AMBER, "#071019", self.engine.start_display_stream).pack(side="right", padx=4)
+        self._btn(r2, "إيقاف بث الشاشة", BG_ELEV, TEXT_MAIN, self.engine.stop_display_stream).pack(side="right", padx=4)
+        self._btn(r2, "تشغيل الكاميرا الافتراضية", ACCENT_RED, "#FFFFFF", self.engine.start_virtual_webcam).pack(side="right", padx=4)
+        self._btn(r2, "إيقاف الكاميرا", BG_ELEV, TEXT_MAIN, self.engine.stop_virtual_webcam).pack(side="right", padx=4)
+        self._btn(r2, "معاينة الكاميرا", "#1E293B", TEXT_MAIN, lambda: webbrowser.open(f"http://127.0.0.1:{WEBCAM_PORT}/")).pack(side="right", padx=4)
+
+    # -------------------- TAB 2: DRIVERS & AUTO-INSTALL --------------------
+    def _build_drivers_tab(self):
+        top = self._card(self.tab_drivers, "حالة التعريفات والمكتبات المطلوبة")
+        self.drivers_container = tk.Frame(top, bg=BG_CARD)
+        self.drivers_container.pack(fill="x", pady=(0, 8))
+
+        btns = tk.Frame(top, bg=BG_CARD)
+        btns.pack(fill="x", pady=(4, 0))
+        self._btn(btns, "تثبيت / إصلاح جميع التعريفات والمكتبات تلقائياً", ACCENT_GREEN, "#002112", self.action_install_all_drivers).pack(side="right", padx=4)
+        self._btn(btns, "إعادة فحص الحالة", ACCENT_CYAN, "#001F29", self.refresh_drivers_view).pack(side="right", padx=4)
+        self._btn(btns, "إدارة أذرع Windows (joy.cpl)", BG_ELEV, TEXT_MAIN, lambda: open_windows_game_controllers(self.enqueue_log)).pack(side="right", padx=4)
+
+        note = self._card(self.tab_drivers, "ملاحظات التثبيت")
+        tk.Label(
+            note,
+            text=(
+                "• على Windows: يتم تثبيت Android Platform Tools (ADB) وتعريف ViGEmBus (لذراعي Xbox 360 وPlayStation DualShock 4)\n"
+                "  ومكتبات Python تلقائياً عبر winget وpip. شغّل البرنامج أو المثبّت كمسؤول عند تثبيت تعريف ViGEmBus.\n"
+                "• للكاميرا الافتراضية على Windows: ثبّت OBS Studio مرة واحدة ليظهر خيار الكاميرا في Zoom وDiscord وTeams."
+            ),
+            bg=BG_CARD, fg=TEXT_DIM, justify="right", font=("Segoe UI", 9),
+        ).pack(anchor="e")
+
+    def refresh_drivers_view(self):
+        for w in self.drivers_container.winfo_children():
+            w.destroy()
+        for item in inspect_all_components():
+            row = tk.Frame(self.drivers_container, bg=BG_ELEV, padx=10, pady=7)
+            row.pack(fill="x", pady=3)
+            badge_color = ACCENT_GREEN if item.installed else ACCENT_AMBER
+            badge_text = "مثبّت ✓" if item.installed else "ناقص"
+            tk.Label(row, text=badge_text, bg=BG_ELEV, fg=badge_color, font=("Segoe UI", 9, "bold"), width=8).pack(side="left")
+            tk.Label(row, text=item.label_ar, bg=BG_ELEV, fg=TEXT_MAIN, font=("Segoe UI", 9, "bold")).pack(side="right")
+            tk.Label(row, text=f" — {item.detail}", bg=BG_ELEV, fg=TEXT_DIM, font=("Segoe UI", 8)).pack(side="right")
+
+    def action_install_all_drivers(self):
+        def worker():
+            self.nb.select(self.tab_log)
+            self.enqueue_log("[INSTALL] بدء الفحص والتثبيت التلقائي لجميع التعريفات والمكتبات...")
+            install_system_drivers(self.enqueue_log)
+            req = str(Path(__file__).resolve().parent / "requirements.txt")
+            install_python_packages(self.enqueue_log, req if os.path.isfile(req) else None)
+            self.enqueue_log("[INSTALL] اكتمل التثبيت! يتم الآن تحديث قائمة التعريفات...")
+            self.root.after(0, self.refresh_drivers_view)
+        threading.Thread(target=worker, daemon=True).start()
+
+    # -------------------- TAB 3: MOUSE & KEYBOARD --------------------
+    def _build_mk_tab(self):
+        m_card = self._card(self.tab_mk, "إعدادات فأرة USB")
+        self.v_m_en = tk.BooleanVar(value=self.cfg.mouse.enabled)
+        self.v_m_sens = tk.DoubleVar(value=self.cfg.mouse.sensitivity)
+        self.v_m_scroll = tk.DoubleVar(value=self.cfg.mouse.scroll_speed)
+        self.v_m_nat = tk.BooleanVar(value=self.cfg.mouse.natural_scroll)
+        self.v_m_invx = tk.BooleanVar(value=self.cfg.mouse.invert_x)
+        self.v_m_invy = tk.BooleanVar(value=self.cfg.mouse.invert_y)
+        self.v_m_swap = tk.BooleanVar(value=self.cfg.mouse.swap_buttons)
+
+        tk.Checkbutton(m_card, text="تفعيل الفأرة الافتراضية على الكمبيوتر", variable=self.v_m_en, bg=BG_CARD, fg=TEXT_MAIN, selectcolor=BG_ELEV, activebackground=BG_CARD).pack(anchor="e")
+        self._slider_row(m_card, "حساسية المؤشر (Multiplier):", self.v_m_sens, 0.2, 4.0, 0.1)
+        self._slider_row(m_card, "سرعة التمرير (Scroll Speed):", self.v_m_scroll, 0.2, 4.0, 0.1)
+        checks = tk.Frame(m_card, bg=BG_CARD)
+        checks.pack(fill="x", pady=4)
+        for txt, v in [("تمرير طبيعي", self.v_m_nat), ("عكس X", self.v_m_invx), ("عكس Y", self.v_m_invy), ("تبديل يسار/يمين", self.v_m_swap)]:
+            tk.Checkbutton(checks, text=txt, variable=v, bg=BG_CARD, fg=TEXT_MAIN, selectcolor=BG_ELEV, activebackground=BG_CARD).pack(side="right", padx=8)
+
+        k_card = self._card(self.tab_mk, "إعدادات لوحة المفاتيح (Keyboard)")
+        self.v_k_en = tk.BooleanVar(value=self.cfg.keyboard.enabled)
+        self.v_k_uni = tk.BooleanVar(value=self.cfg.keyboard.clipboard_fallback_unicode)
+        self.v_k_rst = tk.BooleanVar(value=self.cfg.keyboard.restore_clipboard_after_paste)
+        for txt, v in [
+            ("تفعيل لوحة المفاتيح الافتراضية", self.v_k_en),
+            ("دعم كتابة العربية/Unicode الذكي عبر الحافظة", self.v_k_uni),
+            ("استعادة محتوى الحافظة الأصلي بعد اللصق", self.v_k_rst),
+        ]:
+            tk.Checkbutton(k_card, text=txt, variable=v, bg=BG_CARD, fg=TEXT_MAIN, selectcolor=BG_ELEV, activebackground=BG_CARD).pack(anchor="e")
+
+        self._btn(self.tab_mk, "حفظ إعدادات الماوس والكيبورد", ACCENT_GREEN, "#002112", self._save_mk_opts).pack(anchor="e", padx=14, pady=12)
+
+    # -------------------- TAB 4: GAMEPADS (PS4 & XBOX) --------------------
+    def _build_pads_tab(self):
+        # PlayStation DS4
+        ps_card = self._card(self.tab_pads, "ذراع PlayStation (DualShock 4 عبر ViGEmBus)")
+        self.ps_vars = self._build_gamepad_controls(ps_card, self.cfg.playstation, is_ps=True)
+        ps_btns = tk.Frame(ps_card, bg=BG_CARD)
+        ps_btns.pack(fill="x", pady=(6, 0))
+        self._btn(ps_btns, "تسجيل ذراع PS4 الآن", ACCENT_CYAN, "#001F29", self.engine.injector.register_ds4).pack(side="right", padx=4)
+        self._btn(ps_btns, "فصل الذراع", BG_ELEV, TEXT_MAIN, self.engine.injector.unregister_ds4).pack(side="right", padx=4)
+
+        # Xbox 360
+        xb_card = self._card(self.tab_pads, "ذراع Xbox 360 (XInput عبر ViGEmBus)")
+        self.xb_vars = self._build_gamepad_controls(xb_card, self.cfg.xbox, is_ps=False)
+        xb_btns = tk.Frame(xb_card, bg=BG_CARD)
+        xb_btns.pack(fill="x", pady=(6, 0))
+        self._btn(xb_btns, "تسجيل ذراع Xbox الآن", ACCENT_GREEN, "#002112", self.engine.injector.register_xbox).pack(side="right", padx=4)
+        self._btn(xb_btns, "فصل الذراع", BG_ELEV, TEXT_MAIN, self.engine.injector.unregister_xbox).pack(side="right", padx=4)
+
+        bar = tk.Frame(self.tab_pads, bg=BG_DARK)
+        bar.pack(fill="x", padx=14, pady=10)
+        self._btn(bar, "حفظ إعدادات الذراعين", ACCENT_GREEN, "#002112", self._save_pads_opts).pack(side="right", padx=4)
+        self._btn(bar, "اختبار اهتزاز الهاتف", ACCENT_AMBER, "#071019", self.engine.test_rumble).pack(side="right", padx=4)
+        self._btn(bar, "فحص الأذرع في Windows (joy.cpl)", BG_ELEV, TEXT_MAIN, lambda: open_windows_game_controllers(self.enqueue_log)).pack(side="right", padx=4)
+
+    def _build_gamepad_controls(self, parent, gs, is_ps: bool) -> dict:
+        v = {
+            "enabled": tk.BooleanVar(value=gs.enabled),
+            "auto_register": tk.BooleanVar(value=gs.auto_register),
+            "deadzone": tk.DoubleVar(value=gs.deadzone),
+            "stick_sens": tk.DoubleVar(value=gs.stick_sensitivity),
+            "trig_sens": tk.DoubleVar(value=gs.trigger_sensitivity),
+            "invert_y": tk.BooleanVar(value=gs.invert_y),
+            "rumble_en": tk.BooleanVar(value=gs.rumble_enabled),
+            "rumble_int": tk.DoubleVar(value=gs.rumble_intensity),
+            "touchpad": tk.BooleanVar(value=gs.touchpad_moves_cursor),
+        }
+        top_row = tk.Frame(parent, bg=BG_CARD)
+        top_row.pack(fill="x")
+        for txt, key in [("تفعيل", "enabled"), ("تسجيل تلقائي", "auto_register"), ("عكس Y", "invert_y"), ("اهتزاز راجع", "rumble_en")]:
+            tk.Checkbutton(top_row, text=txt, variable=v[key], bg=BG_CARD, fg=TEXT_MAIN, selectcolor=BG_ELEV, activebackground=BG_CARD).pack(side="right", padx=6)
+        if is_ps:
+            tk.Checkbutton(top_row, text="التاتش باد تحرّك الماوس", variable=v["touchpad"], bg=BG_CARD, fg=TEXT_MAIN, selectcolor=BG_ELEV, activebackground=BG_CARD).pack(side="right", padx=6)
+
+        self._slider_row(parent, "المنطقة الميتة للعصي (Deadzone):", v["deadzone"], 0.0, 0.35, 0.01)
+        self._slider_row(parent, "حساسية العصي التناظرية:", v["stick_sens"], 0.3, 2.0, 0.05)
+        self._slider_row(parent, "حساسية الزناد (L2/R2 أو LT/RT):", v["trig_sens"], 0.5, 2.0, 0.05)
+        self._slider_row(parent, "قوة الاهتزاز الراجع للهاتف:", v["rumble_int"], 0.0, 1.0, 0.05)
+        return v
+
+    # -------------------- TAB 5: DISPLAY & WEBCAM --------------------
+    def _build_media_tab(self):
+        d_card = self._card(self.tab_media, "إعدادات بث شاشة الكمبيوتر إلى الهاتف")
+        monitors = list_monitors()
+        self.v_mon = tk.StringVar(value=monitors[min(len(monitors) - 1, max(0, self.cfg.display.monitor_index - 1))])
+        self.v_res = tk.StringVar(value=f"{self.cfg.display.width}x{self.cfg.display.height}")
+        self.v_fps = tk.IntVar(value=self.cfg.display.fps)
+        self.v_qual = tk.IntVar(value=self.cfg.display.quality)
+        self.v_touch = tk.BooleanVar(value=self.cfg.display.touch_enabled)
+
+        row1 = tk.Frame(d_card, bg=BG_CARD)
+        row1.pack(fill="x", pady=4)
+        tk.Label(row1, text="الشاشة:", bg=BG_CARD, fg=TEXT_MAIN).pack(side="right", padx=4)
+        ttk.Combobox(row1, textvariable=self.v_mon, values=monitors, state="readonly", width=26).pack(side="right", padx=6)
+        tk.Label(row1, text="الدقة:", bg=BG_CARD, fg=TEXT_MAIN).pack(side="right", padx=4)
+        ttk.Combobox(row1, textvariable=self.v_res, values=["854x480", "1280x720", "1600x900", "1920x1080"], state="readonly", width=12).pack(side="right", padx=6)
+
+        row2 = tk.Frame(d_card, bg=BG_CARD)
+        row2.pack(fill="x", pady=6)
+        tk.Label(row2, text="FPS:", bg=BG_CARD, fg=TEXT_MAIN).pack(side="right", padx=4)
+        tk.Spinbox(row2, from_=10, to=60, textvariable=self.v_fps, width=5).pack(side="right", padx=6)
+        tk.Label(row2, text="جودة JPEG:", bg=BG_CARD, fg=TEXT_MAIN).pack(side="right", padx=4)
+        tk.Spinbox(row2, from_=30, to=95, textvariable=self.v_qual, width=5).pack(side="right", padx=6)
+        tk.Checkbutton(row2, text="السماح بالتحكم بالكمبيوتر باللمس من الهاتف", variable=self.v_touch, bg=BG_CARD, fg=TEXT_MAIN, selectcolor=BG_ELEV, activebackground=BG_CARD).pack(side="right", padx=10)
+
+        w_card = self._card(self.tab_media, "إعدادات كاميرا الويب الافتراضية (Zoom / Discord / OBS)")
+        self.v_cam_fps = tk.IntVar(value=self.cfg.webcam.fps)
+        self.v_cam_mirror = tk.BooleanVar(value=self.cfg.webcam.mirror_horizontal)
+        self.v_cam_flip = tk.BooleanVar(value=self.cfg.webcam.flip_vertical)
+
+        wrow = tk.Frame(w_card, bg=BG_CARD)
+        wrow.pack(fill="x", pady=4)
+        tk.Label(wrow, text="معدل الإطارات (FPS):", bg=BG_CARD, fg=TEXT_MAIN).pack(side="right", padx=4)
+        tk.Spinbox(wrow, from_=15, to=60, textvariable=self.v_cam_fps, width=5).pack(side="right", padx=6)
+        tk.Checkbutton(wrow, text="انعكاس أفقي (مرآة)", variable=self.v_cam_mirror, bg=BG_CARD, fg=TEXT_MAIN, selectcolor=BG_ELEV, activebackground=BG_CARD).pack(side="right", padx=10)
+        tk.Checkbutton(wrow, text="قلب عمودي", variable=self.v_cam_flip, bg=BG_CARD, fg=TEXT_MAIN, selectcolor=BG_ELEV, activebackground=BG_CARD).pack(side="right", padx=10)
+
+        self._btn(self.tab_media, "حفظ إعدادات الشاشة والكاميرا", ACCENT_GREEN, "#002112", self._save_media_opts).pack(anchor="e", padx=14, pady=12)
+
+    # -------------------- TAB 6: LOGS --------------------
+    def _build_log_tab(self):
+        self.log_box = scrolledtext.ScrolledText(
+            self.tab_log, bg="#07090E", fg="#D6E2F0", font=("Consolas", 9), relief="flat", padx=10, pady=10
+        )
+        self.log_box.pack(fill="both", expand=True, padx=14, pady=(12, 8))
+        bar = tk.Frame(self.tab_log, bg=BG_DARK)
+        bar.pack(fill="x", padx=14, pady=(0, 10))
+        self._btn(bar, "مسح السجل", BG_ELEV, TEXT_MAIN, lambda: self.log_box.delete("1.0", "end")).pack(side="right", padx=4)
+        tk.Label(bar, text=f"ملف الإعدادات: {CONFIG_FILE}", bg=BG_DARK, fg=TEXT_DIM, font=("Consolas", 8)).pack(side="left")
+
+    def _slider_row(self, parent, label: str, var: tk.DoubleVar, min_v: float, max_v: float, res: float):
+        row = tk.Frame(parent, bg=BG_CARD)
+        row.pack(fill="x", pady=2)
+        tk.Label(row, text=label, bg=BG_CARD, fg=TEXT_MAIN, width=28, anchor="e").pack(side="right")
+        tk.Scale(
+            row, variable=var, from_=min_v, to=max_v, resolution=res, orient="horizontal",
+            bg=BG_CARD, fg=ACCENT_CYAN, troughcolor=BG_ELEV, highlightthickness=0, length=260,
+        ).pack(side="right", padx=8)
+
+    # -------------------- ACTIONS & SAVING --------------------
+    def _update_devices_ui(self, devices: List[AdbDevice]):
+        self.detected_devices = devices
+        self.devices_listbox.delete(0, "end")
+        if not devices:
+            self.devices_listbox.insert("end", "لم يتم اكتشاف أي هاتف عبر كابل USB بعد...")
+            self.set_status("PHONE", "غير متصل")
+            return
+        for d in devices:
+            self.devices_listbox.insert("end", d.display_label)
+        ready = [d for d in devices if d.state == "device"]
+        if ready:
+            self.set_status("PHONE", f"{ready[0].model} ✓")
+        else:
+            self.set_status("PHONE", "بانتظار السماح")
+
+    def _selected_device(self) -> AdbDevice | None:
+        sel = self.devices_listbox.curselection()
+        if sel and sel[0] < len(self.detected_devices):
+            return self.detected_devices[sel[0]]
+        for d in self.detected_devices:
+            if d.state == "device":
+                return d
+        return self.detected_devices[0] if self.detected_devices else None
+
+    def _on_phone_auto_detected(self, dev: AdbDevice):
+        def worker():
+            forward_ports_for_device(dev.serial, self.enqueue_log)
+            if self.cfg.general.auto_launch_phone_app:
+                request_launch_phone_app(
+                    dev.serial,
+                    self.cfg.general.phone_package,
+                    self.cfg.general.phone_activity,
+                    self.enqueue_log,
+                )
+            if self.cfg.general.auto_connect_on_detect:
+                self.engine.start_hid()
+        threading.Thread(target=worker, daemon=True).start()
+
+    def action_scan_devices(self):
+        def worker():
+            devs = list_adb_devices()
+            self.root.after(0, lambda: self._update_devices_ui(devs))
+            self.enqueue_log(f"[USB] تم الفحص: {len(devs)} جهاز مكتشف.")
+        threading.Thread(target=worker, daemon=True).start()
+
+    def action_request_phone_connect(self):
+        dev = self._selected_device()
+        if dev is None:
+            messagebox.showinfo("محول USB", "لم يتم العثور على هاتف متصل بكابل USB. تأكد من تفعيل تصحيح أخطاء USB.")
+            return
+        if dev.state != "device":
+            messagebox.showwarning("محول USB", f"الهاتف ({dev.model}) بحالة: {dev.state}. وافق على نافذة السماح على شاشة الهاتف أولاً.")
+            return
+        self.cfg.general.preferred_serial = dev.serial
+        save_config(self.cfg)
+        self.watcher.reset_handled(dev.serial)
+        self._on_phone_auto_detected(dev)
+
+    def action_manual_forward(self):
+        dev = self._selected_device()
+        serial = dev.serial if dev and dev.state == "device" else ""
+        threading.Thread(target=forward_ports_for_device, args=(serial, self.enqueue_log), daemon=True).start()
+
+    def _save_general_opts(self):
+        self.cfg.general.auto_detect_phone = self.v_auto_detect.get()
+        self.cfg.general.auto_launch_phone_app = self.v_auto_launch.get()
+        self.cfg.general.auto_connect_on_detect = self.v_auto_connect.get()
+        save_config(self.cfg)
+
+    def _save_mk_opts(self):
+        m = self.cfg.mouse
+        m.enabled = self.v_m_en.get()
+        m.sensitivity = round(self.v_m_sens.get(), 2)
+        m.scroll_speed = round(self.v_m_scroll.get(), 2)
+        m.natural_scroll = self.v_m_nat.get()
+        m.invert_x = self.v_m_invx.get()
+        m.invert_y = self.v_m_invy.get()
+        m.swap_buttons = self.v_m_swap.get()
+
+        k = self.cfg.keyboard
+        k.enabled = self.v_k_en.get()
+        k.clipboard_fallback_unicode = self.v_k_uni.get()
+        k.restore_clipboard_after_paste = self.v_k_rst.get()
+        save_config(self.cfg)
+        self.enqueue_log("[CFG] تم حفظ إعدادات الماوس والكيبورد بنجاح ✓")
+
+    def _save_pads_opts(self):
+        for gs, v in ((self.cfg.playstation, self.ps_vars), (self.cfg.xbox, self.xb_vars)):
+            gs.enabled = v["enabled"].get()
+            gs.auto_register = v["auto_register"].get()
+            gs.deadzone = round(v["deadzone"].get(), 2)
+            gs.stick_sensitivity = round(v["stick_sens"].get(), 2)
+            gs.trigger_sensitivity = round(v["trig_sens"].get(), 2)
+            gs.invert_y = v["invert_y"].get()
+            gs.rumble_enabled = v["rumble_en"].get()
+            gs.rumble_intensity = round(v["rumble_int"].get(), 2)
+            gs.touchpad_moves_cursor = v["touchpad"].get()
+        save_config(self.cfg)
+        self.enqueue_log("[CFG] تم حفظ إعدادات ذراعي PlayStation وXbox بنجاح ✓")
+
+    def _save_media_opts(self):
+        d = self.cfg.display
+        try:
+            d.monitor_index = int(self.v_mon.get().split(":")[0])
+        except Exception:
+            d.monitor_index = 1
+        try:
+            w, h = map(int, self.v_res.get().split("x"))
+            d.width, d.height = w, h
+        except Exception:
+            pass
+        d.fps = int(self.v_fps.get())
+        d.quality = int(self.v_qual.get())
+        d.touch_enabled = self.v_touch.get()
+        self.engine.injector.update_monitor(d.monitor_index)
+
+        wcfg = self.cfg.webcam
+        wcfg.fps = int(self.v_cam_fps.get())
+        wcfg.mirror_horizontal = self.v_cam_mirror.get()
+        wcfg.flip_vertical = self.v_cam_flip.get()
+        save_config(self.cfg)
+        self.enqueue_log("[CFG] تم حفظ إعدادات الشاشة والكاميرا بنجاح ✓")
+
+    def _pump_logs(self):
+        while not self.log_q.empty():
+            self.log_box.insert("end", self.log_q.get_nowait())
+            self.log_box.see("end")
+        self.root.after(150, self._pump_logs)
+
+    def _on_close(self):
+        self.watcher.stop()
+        self.engine.shutdown()
+        self.root.destroy()
+
+
+def run_cli():
+    cfg = load_config()
+    def log(m): print(f"[{time.strftime('%H:%M:%S')}] {m}", flush=True)
+    eng = UsbHubPcEngine(lambda: cfg, log, lambda k, v: log(f"[{k}] {v}"))
+    watcher = PhoneUsbWatcher(
+        get_settings_fn=lambda: cfg.general,
+        log_fn=log,
+        on_devices_changed=lambda devs: log(f"[USB] الأجهزة: {len(devs)}"),
+        on_phone_ready=lambda dev: (
+            forward_ports_for_device(dev.serial, log),
+            request_launch_phone_app(dev.serial, cfg.general.phone_package, cfg.general.phone_activity, log) if cfg.general.auto_launch_phone_app else None,
+        ),
+    )
+    watcher.start()
+    eng.start_hid()
+    if "--display" in sys.argv:
+        eng.start_display_stream()
+    if "--vcam" in sys.argv:
+        eng.start_virtual_webcam()
+    try:
+        while True:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        watcher.stop()
+        eng.shutdown()
 
 
 if __name__ == "__main__":
-    if HAS_TK and "--cli" not in sys.argv:
-        launch_gui()
+    # Ensure relative imports always resolve even when launched from a shortcut
+    script_dir = str(Path(__file__).resolve().parent)
+    if script_dir not in sys.path:
+        sys.path.insert(0, script_dir)
+
+    if "--install-drivers" in sys.argv:
+        install_system_drivers(print)
+        req = os.path.join(script_dir, "requirements.txt")
+        install_python_packages(print, req if os.path.isfile(req) else None)
+    elif HAS_TK and "--cli" not in sys.argv:
+        root = tk.Tk()
+        UsbHubDesktopApp(root)
+        root.mainloop()
     else:
-        def cli_log(m): print(m, flush=True)
-        run_adb_forwards(cli_log)
-        eng = UsbHubPcEngine(cli_log, lambda k, v: cli_log(f"[{k}] {v}"))
-        eng.start_hid()
-        if "--display" in sys.argv:
-            eng.start_display_stream()
-        if "--vcam" in sys.argv:
-            eng.start_virtual_webcam()
-        try:
-            while True:
-                time.sleep(1)
-        except KeyboardInterrupt:
-            eng.stop_hid()
-            eng.stop_display_stream()
-            eng.stop_virtual_webcam()
+        run_cli()

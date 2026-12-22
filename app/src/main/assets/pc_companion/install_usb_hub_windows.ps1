@@ -1,13 +1,14 @@
 <#
-  محول USB — مثبّت الكمبيوتر التلقائي لنظام Windows
-  يثبت المتطلبات والتعريفات اللازمة، ينسخ البرنامج إلى %LOCALAPPDATA%\USBHubControl،
-  ينشئ اختصاراً على سطح المكتب، ثم يشغّل البرنامج مباشرةً.
+  محول USB — مثبّت الكمبيوتر التلقائي الشامل لنظام Windows
+  يثبّت Python وADB وتعريف ViGEmBus ومكتبات التحكم وبث الشاشة والكاميرا الافتراضية،
+  ينسخ جميع ملفات البرنامج إلى %LOCALAPPDATA%\USBHubControl،
+  ينشئ اختصاراً على سطح المكتب وفي قائمة ابدأ، ثم يشغّل البرنامج مباشرةً.
 #>
 $ErrorActionPreference = "Continue"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 Write-Host "=====================================================" -ForegroundColor Cyan
-Write-Host "   محول USB — تثبيت برنامج الكمبيوتر والتعريفات" -ForegroundColor Cyan
+Write-Host "   محول USB — التثبيت التلقائي للبرنامج والتعريفات" -ForegroundColor Cyan
 Write-Host "=====================================================" -ForegroundColor Cyan
 
 $InstallDir = Join-Path $env:LOCALAPPDATA "USBHubControl"
@@ -19,35 +20,59 @@ if (-not $IsAdmin) {
     Write-Host "[!] تنبيه: يُنصح بالتشغيل كمسؤول لتثبيت تعريف ViGEmBus لذراعي Xbox وPlayStation." -ForegroundColor Yellow
 }
 
-# 2) التحقق من winget وتثبيت Python و ADB و ViGEmBus تلقائياً
+# 2) تثبيت Python (إن لم يكن مثبتاً) ثم نسخ مجلد تعريفات Windows فقط وتشغيله
+$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$WinDriversSrc = Join-Path $ScriptDir "drivers\windows"
+$WinDriversDst = Join-Path $InstallDir "drivers\windows"
+if (Test-Path $WinDriversSrc) {
+    New-Item -ItemType Directory -Force -Path $WinDriversDst | Out-Null
+    Copy-Item -Path (Join-Path $WinDriversSrc "*") -Destination $WinDriversDst -Recurse -Force
+}
+
 $HasWinget = Get-Command winget -ErrorAction SilentlyContinue
-if ($HasWinget) {
-    if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
+if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
+    if ($HasWinget) {
         Write-Host "[1/4] جاري تثبيت Python 3..." -ForegroundColor Green
         winget install --id Python.Python.3.12 -e --accept-source-agreements --accept-package-agreements
     } else {
-        Write-Host "[1/4] Python مثبت مسبقاً ✓" -ForegroundColor Green
+        Write-Host "[!] أداة winget غير متوفرة — ثبّت Python 3 يدوياً." -ForegroundColor Yellow
     }
-
-    if (-not (Get-Command adb -ErrorAction SilentlyContinue)) {
-        Write-Host "[2/4] جاري تثبيت Android Platform Tools (ADB)..." -ForegroundColor Green
-        winget install --id Google.PlatformTools -e --accept-source-agreements --accept-package-agreements
-    } else {
-        Write-Host "[2/4] ADB مثبت مسبقاً ✓" -ForegroundColor Green
-    }
-
-    Write-Host "[3/4] جاري تثبيت تعريف ViGEmBus لذراعي Xbox وPlayStation..." -ForegroundColor Green
-    winget install --id Nefarius.ViGEmBus -e --accept-source-agreements --accept-package-agreements
 } else {
-    Write-Host "[!] أداة winget غير متوفرة — تأكد من تثبيت Python وADB وViGEmBus يدوياً." -ForegroundColor Yellow
+    Write-Host "[1/4] Python مثبت مسبقاً ✓" -ForegroundColor Green
 }
 
-# تحديث متغيرات البيئة PATH للجلسة الحالية
-$env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User")
+Write-Host "[2/4] تثبيت تعريفات Windows (ADB + ViGEmBus) من drivers\windows\..." -ForegroundColor Green
+$WinDriverScript = Join-Path $WinDriversDst "install_drivers.ps1"
+if (Test-Path $WinDriverScript) {
+    & powershell -ExecutionPolicy Bypass -File $WinDriverScript -InstallRoot $InstallDir
+} elseif ($HasWinget) {
+    if (-not (Get-Command adb -ErrorAction SilentlyContinue)) {
+        winget install --id Google.PlatformTools -e --accept-source-agreements --accept-package-agreements
+    }
+    winget install --id Nefarius.ViGEmBus -e --accept-source-agreements --accept-package-agreements
+}
 
-# 3) نسخ ملفات البرنامج إلى مجلد التثبيت
-$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-foreach ($file in @("usb_hub_pc.py", "requirements.txt", "start_usb_hub.bat", "README_AR.md")) {
+# تحديث متغيرات البيئة PATH للجلسة الحالية (مع أولوية platform-tools المرفقة)
+$LocalAdbDir = Join-Path $WinDriversDst "platform-tools"
+$env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User")
+if (Test-Path (Join-Path $LocalAdbDir "adb.exe")) {
+    $env:Path = "$LocalAdbDir;$env:Path"
+}
+
+# 3) نسخ جميع ملفات البرنامج إلى مجلد التثبيت
+Write-Host "[3/4] نسخ ملفات البرنامج إلى $InstallDir..." -ForegroundColor Green
+$FilesToCopy = @(
+    "usb_hub_pc.py",
+    "config.py",
+    "driver_manager.py",
+    "adb_watcher.py",
+    "devices.py",
+    "requirements.txt",
+    "start_usb_hub.bat",
+    "UNINSTALL_WINDOWS.bat",
+    "README_AR.md"
+)
+foreach ($file in $FilesToCopy) {
     $src = Join-Path $ScriptDir $file
     if (Test-Path $src) {
         Copy-Item -Path $src -Destination (Join-Path $InstallDir $file) -Force
@@ -55,28 +80,35 @@ foreach ($file in @("usb_hub_pc.py", "requirements.txt", "start_usb_hub.bat", "R
 }
 
 # 4) تثبيت مكتبات Python
-Write-Host "[4/4] جاري تثبيت مكتبات التحكم وبث الشاشة..." -ForegroundColor Green
+Write-Host "[4/4] جاري تثبيت مكتبات التحكم وبث الشاشة والكاميرا..." -ForegroundColor Green
 $ReqPath = Join-Path $InstallDir "requirements.txt"
 if (Get-Command python -ErrorAction SilentlyContinue) {
     python -m pip install --upgrade pip | Out-Null
     python -m pip install -r $ReqPath
 } else {
-    Write-Host "[!] لم يُعثر على python في PATH. أعد فتح المثبّت بعد تثبيت Python." -ForegroundColor Red
+    Write-Host "[!] لم يُعثر على python في PATH. أعد تشغيل المثبّت بعد تثبيت Python." -ForegroundColor Red
 }
 
-# 5) إنشاء اختصار على سطح المكتب
+# 5) إنشاء اختصار على سطح المكتب وفي قائمة ابدأ
 try {
-    $Desktop = [Environment]::GetFolderPath("Desktop")
-    $ShortcutPath = Join-Path $Desktop "USB Hub Control.lnk"
     $WshShell = New-Object -ComObject WScript.Shell
-    $Shortcut = $WshShell.CreateShortcut($ShortcutPath)
-    $Shortcut.TargetPath = Join-Path $InstallDir "start_usb_hub.bat"
-    $Shortcut.WorkingDirectory = $InstallDir
-    $Shortcut.Description = "محول USB — برنامج التحكم وبث الشاشة"
-    $Shortcut.Save()
-    Write-Host "[✓] تم إنشاء اختصار على سطح المكتب: USB Hub Control.lnk" -ForegroundColor Cyan
+    $Desktop = [Environment]::GetFolderPath("Desktop")
+    $StartMenu = Join-Path ([Environment]::GetFolderPath("Programs")) "USB Hub Control"
+    New-Item -ItemType Directory -Force -Path $StartMenu | Out-Null
+
+    foreach ($ShortcutPath in @(
+        (Join-Path $Desktop "USB Hub Control.lnk"),
+        (Join-Path $StartMenu "USB Hub Control.lnk")
+    )) {
+        $Shortcut = $WshShell.CreateShortcut($ShortcutPath)
+        $Shortcut.TargetPath = Join-Path $InstallDir "start_usb_hub.bat"
+        $Shortcut.WorkingDirectory = $InstallDir
+        $Shortcut.Description = "محول USB — مركز التحكم وبث الشاشة والأذرع"
+        $Shortcut.Save()
+    }
+    Write-Host "[✓] تم إنشاء الاختصار على سطح المكتب وقائمة ابدأ." -ForegroundColor Cyan
 } catch {
-    Write-Host "[!] تعذر إنشاء اختصار سطح المكتب: $_" -ForegroundColor Yellow
+    Write-Host "[!] تعذر إنشاء الاختصار: $_" -ForegroundColor Yellow
 }
 
 Write-Host ""

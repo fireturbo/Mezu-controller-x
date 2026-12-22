@@ -247,8 +247,8 @@ fun HubScreen(
                             modifier = Modifier.weight(1f),
                         )
                         MetricBadge(
-                            label = "الحزم المرسلة",
-                            value = "${state.packetsSent}",
+                            label = "حالة الجسر",
+                            value = if (state.connectionState.name == "CONNECTED" || state.connectionState.name == "ROOT_ACTIVE") "متصل" else "جاهز",
                             accent = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.weight(1f),
                         )
