@@ -163,6 +163,7 @@ data class XboxSettings(
     val paddlesEnabled: Boolean = true,
     val invertY: Boolean = false,
     val pollingRateHz: Int = 500,
+    val visualSkin: String = "الاحترافي",
 ) : PeripheralSettings {
     override fun toJson(): String = JSONObject().apply {
         put("usbProfile", usbProfile)
@@ -176,6 +177,7 @@ data class XboxSettings(
         put("paddlesEnabled", paddlesEnabled)
         put("invertY", invertY)
         put("pollingRateHz", pollingRateHz)
+        put("visualSkin", visualSkin)
     }.toString()
 
     override fun summaryBadge(): String = "$usbProfile • ${pollingRateHz}Hz"
@@ -195,6 +197,7 @@ data class XboxSettings(
                 paddlesEnabled = j.optBoolean("paddlesEnabled", true),
                 invertY = j.optBoolean("invertY", false),
                 pollingRateHz = j.optInt("pollingRateHz", 500),
+                visualSkin = j.optString("visualSkin", "الاحترافي"),
             )
         }.getOrDefault(XboxSettings())
     }

@@ -321,6 +321,7 @@ private fun PlayStationSettingsForm(s: PlayStationSettings, accent: Color, onCha
 @Composable
 private fun XboxSettingsForm(s: XboxSettings, accent: Color, onChange: (XboxSettings) -> Unit) {
     SettingsGroupCard("تعريف XInput والعصي", accent) {
+        ChoiceChipsRow("شكل الذراع", listOf("الاحترافي", "Xbox الأبيض"), s.visualSkin, accent) { onChange(s.copy(visualSkin = it)) }
         ChoiceChipsRow("طراز الذراع", listOf("Xbox Series", "Xbox One", "Xbox 360"), s.usbProfile, accent) { onChange(s.copy(usbProfile = it)) }
         SliderRow("المنطقة الميتة LS", "${(s.leftDeadzone * 100).roundToInt()}%", s.leftDeadzone, 0f..0.35f, accent) {
             onChange(s.copy(leftDeadzone = it))

@@ -156,13 +156,14 @@ private fun UsbHubApp(viewModel: UsbHubViewModel) {
             PeripheralType.PLAYSTATION,
             PeripheralType.XBOX,
         )
-        val isEdgeToEdgeWhitePs =
-            (destination as? AppDestination.Controller)?.type == PeripheralType.PLAYSTATION &&
-                state.playStationSettings.visualSkin == "DualSense الأبيض"
+        val curType = (destination as? AppDestination.Controller)?.type
+        val isEdgeToEdgeWhiteGamepad =
+            (curType == PeripheralType.PLAYSTATION && state.playStationSettings.visualSkin == "DualSense الأبيض") ||
+                (curType == PeripheralType.XBOX && state.xboxSettings.visualSkin == "Xbox الأبيض")
         val showBottomNav = !isWide && destination !is AppDestination.Settings && !isFullScreenGamepad
 
         Scaffold(
-            contentWindowInsets = if (isEdgeToEdgeWhitePs) WindowInsets(0, 0, 0, 0) else WindowInsets.safeDrawing,
+            contentWindowInsets = if (isEdgeToEdgeWhiteGamepad) WindowInsets(0, 0, 0, 0) else WindowInsets.safeDrawing,
             containerColor = MaterialTheme.colorScheme.background,
             snackbarHost = { SnackbarHost(snackbarHostState) },
             bottomBar = {
@@ -283,6 +284,12 @@ private fun UsbHubApp(viewModel: UsbHubViewModel) {
                                 onSendXbox = viewModel::sendXbox,
                                 onBack = { navigateToTab(TopTab.DEVICES) },
                                 onOpenSettings = { destination = AppDestination.Settings(PeripheralType.XBOX) },
+                                onSkinChanged = { skin ->
+                                    viewModel.saveSettings(
+                                        PeripheralType.XBOX,
+                                        state.xboxSettings.copy(visualSkin = skin),
+                                    )
+                                },
                             )
 
                             PeripheralType.DISPLAY -> DisplayScreen(

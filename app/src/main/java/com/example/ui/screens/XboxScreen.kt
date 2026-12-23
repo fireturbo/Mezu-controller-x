@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -33,6 +34,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -88,6 +90,7 @@ fun XboxScreen(
     ) -> Unit,
     onBack: () -> Unit,
     onOpenSettings: () -> Unit,
+    onSkinChanged: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -112,6 +115,14 @@ fun XboxScreen(
     var ry by remember { mutableFloatStateOf(0f) }
     var lt by remember { mutableFloatStateOf(0f) }
     var rt by remember { mutableFloatStateOf(0f) }
+    var useWhiteSkin by remember(settings.visualSkin) { mutableStateOf(settings.visualSkin == "Xbox الأبيض") }
+
+    fun toggleSkin() {
+        val next = !useWhiteSkin
+        useWhiteSkin = next
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        onSkinChanged?.invoke(if (next) "Xbox الأبيض" else "الاحترافي")
+    }
 
     fun dispatch() {
         val effLt = if (settings.hairTriggerEnabled && lt > 0.2f) 1f else lt
@@ -144,6 +155,34 @@ fun XboxScreen(
     }
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        if (useWhiteSkin) {
+            XboxWhiteSkin(
+                accent = accent,
+                leftDeadzone = settings.leftDeadzone,
+                rightDeadzone = settings.rightDeadzone,
+                connectionState = connectionState,
+                buttonsMask = buttonsMask,
+                dpadHat = dpadHat,
+                lx = lx,
+                ly = ly,
+                rx = rx,
+                ry = ry,
+                lt = lt,
+                rt = rt,
+                onSetBit = ::setBit,
+                onSetDpad = ::setDpad,
+                onMoveLeftStick = { x, y -> lx = x; ly = y; dispatch() },
+                onMoveRightStick = { x, y -> rx = x; ry = y; dispatch() },
+                onSetLt = { lt = it; dispatch() },
+                onSetRt = { rt = it; dispatch() },
+                onSwitchSkin = ::toggleSkin,
+                onBack = onBack,
+                onOpenSettings = onOpenSettings,
+                modifier = modifier,
+            )
+            return@CompositionLocalProvider
+        }
+
         BoxWithConstraints(
             modifier = modifier
                 .fillMaxSize()
@@ -221,6 +260,9 @@ fun XboxScreen(
                             text = "${settings.usbProfile.uppercase()} • ${connectionState.labelAr}",
                             color = accent,
                         )
+                        IconButton(onClick = ::toggleSkin, modifier = Modifier.testTag("xbox_switch_skin_button")) {
+                            Icon(Icons.Rounded.Palette, contentDescription = "تبديل التصميم", tint = accent, modifier = Modifier.size(18.dp))
+                        }
                         IconButton(onClick = onOpenSettings, modifier = Modifier.testTag("open_device_settings_button")) {
                             Icon(Icons.Rounded.Tune, contentDescription = "إعدادات", tint = accent, modifier = Modifier.size(18.dp))
                         }
