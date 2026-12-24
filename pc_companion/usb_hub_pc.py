@@ -22,6 +22,7 @@ from typing import List
 
 from adb_watcher import AdbDevice, PhoneUsbWatcher, forward_ports_for_device, list_adb_devices, request_launch_phone_app
 from config import CONFIG_FILE, AppConfig, load_config, save_config
+from cursor_rescue import CursorRescueCoordinator
 from driver_manager import (
     inspect_all_components,
     install_python_packages,
@@ -69,7 +70,23 @@ class UsbHubDesktopApp:
             "VCAM": tk.StringVar(value="متوقف"),
         }
 
-        self.engine = UsbHubPcEngine(lambda: self.cfg, self.enqueue_log, self.set_status)
+        self.v_phys_mouse = tk.StringVar(value="ماوس فعلي: جاري الفحص")
+        self.v_rescue_state = tk.StringVar(value="الإنقاذ: جاهز تلقائياً")
+
+        self.cursor_rescue: CursorRescueCoordinator | None = None
+        self.engine = UsbHubPcEngine(
+            lambda: self.cfg,
+            self.enqueue_log,
+            self.set_status,
+            on_mouse_buttons_fn=lambda mask: self.cursor_rescue.set_button_state(mask) if self.cursor_rescue else None,
+        )
+        self.cursor_rescue = CursorRescueCoordinator(
+            get_mouse_cfg=lambda: self.cfg.mouse,
+            get_pos_fn=self.engine.injector.get_cursor_pos,
+            log_fn=self.enqueue_log,
+            on_status_changed=self._on_cursor_status,
+            root=self.root,
+        )
         self.watcher = PhoneUsbWatcher(
             get_settings_fn=lambda: self.cfg.general,
             log_fn=self.enqueue_log,
@@ -82,6 +99,7 @@ class UsbHubDesktopApp:
         self._pump_logs()
         self.refresh_drivers_view()
 
+        self.cursor_rescue.start()
         self.watcher.start()
         if self.cfg.general.auto_connect_on_detect:
             self.engine.start_hid()
@@ -106,6 +124,15 @@ class UsbHubDesktopApp:
 
     def set_status(self, key: str, val: str):
         self.root.after(0, lambda: self.status_vars[key].set(val))
+
+    def _on_cursor_status(self, phys_label: str, rescue_label: str):
+        def apply():
+            self.v_phys_mouse.set(phys_label)
+            self.v_rescue_state.set(rescue_label)
+        try:
+            self.root.after(0, apply)
+        except Exception:
+            pass
 
     def _btn(self, parent, text, bg, fg, cmd, width=None):
         kw = {"width": width} if width else {}
@@ -300,6 +327,62 @@ class UsbHubDesktopApp:
         checks.pack(fill="x", pady=4)
         for txt, v in [("تمرير طبيعي", self.v_m_nat), ("عكس X", self.v_m_invx), ("عكس Y", self.v_m_invy), ("تبديل يسار/يمين", self.v_m_swap)]:
             tk.Checkbutton(checks, text=txt, variable=v, bg=BG_CARD, fg=TEXT_MAIN, selectcolor=BG_ELEV, activebackground=BG_CARD).pack(side="right", padx=8)
+
+        # Cursor rescue card (cross-platform: Mouse Keys keep-alive + floating click-through arrow + SendInput)
+        r_card = self._card(self.tab_mk, "إنقاذ المؤشر والظهور بدون ماوس (Windows / Linux / macOS)")
+        self.v_c_mode = tk.StringVar(value=self.cfg.mouse.cursor_mode)
+        self.v_c_mk = tk.BooleanVar(value=self.cfg.mouse.enable_mouse_keys_keepalive)
+        self.v_c_ring = tk.BooleanVar(value=self.cfg.mouse.overlay_click_ring)
+        self.v_c_raw = tk.BooleanVar(value=self.cfg.mouse.prefer_raw_sendinput_windows)
+        self.v_c_size = tk.DoubleVar(value=self.cfg.mouse.overlay_size)
+        self.v_c_color = tk.StringVar(value=self.cfg.mouse.overlay_color)
+
+        status_bar = tk.Frame(r_card, bg=BG_ELEV, padx=10, pady=6)
+        status_bar.pack(fill="x", pady=(0, 6))
+        tk.Label(status_bar, textvariable=self.v_phys_mouse, bg=BG_ELEV, fg=ACCENT_CYAN, font=("Segoe UI", 9, "bold")).pack(side="right", padx=6)
+        tk.Label(status_bar, textvariable=self.v_rescue_state, bg=BG_ELEV, fg=ACCENT_GREEN, font=("Segoe UI", 9, "bold")).pack(side="left", padx=6)
+
+        mode_row = tk.Frame(r_card, bg=BG_CARD)
+        mode_row.pack(fill="x", pady=2)
+        tk.Label(mode_row, text="وضع إظهار السهم العائم:", bg=BG_CARD, fg=TEXT_MAIN, font=("Segoe UI", 9, "bold")).pack(side="right", padx=4)
+        for lbl, val in [
+            ("تلقائي عند فصل الماوس", "auto"),
+            ("ظاهر دائماً", "always"),
+            ("متوقف", "off"),
+        ]:
+            tk.Radiobutton(
+                mode_row, text=lbl, variable=self.v_c_mode, value=val,
+                bg=BG_CARD, fg=TEXT_MAIN, selectcolor=BG_ELEV,
+                activebackground=BG_CARD, activeforeground=ACCENT_CYAN,
+            ).pack(side="right", padx=6)
+
+        r_checks = tk.Frame(r_card, bg=BG_CARD)
+        r_checks.pack(fill="x", pady=2)
+        for txt, v in [
+            ("تفعيل Mouse Keys تلقائياً في النظام", self.v_c_mk),
+            ("حلقة ضوئية عند النقر", self.v_c_ring),
+            ("وضع الألعاب عالي الدقة (Windows SendInput)", self.v_c_raw),
+        ]:
+            tk.Checkbutton(r_checks, text=txt, variable=v, bg=BG_CARD, fg=TEXT_MAIN, selectcolor=BG_ELEV, activebackground=BG_CARD).pack(side="right", padx=8)
+
+        self._slider_row(r_card, "حجم السهم العائم:", self.v_c_size, 0.7, 2.0, 0.05)
+
+        act_row = tk.Frame(r_card, bg=BG_CARD)
+        act_row.pack(fill="x", pady=(4, 0))
+        tk.Label(act_row, text="لون المؤشر:", bg=BG_CARD, fg=TEXT_MAIN).pack(side="right", padx=4)
+        for cname, hex_c in [("سماوي", ACCENT_CYAN), ("أخضر", ACCENT_GREEN), ("كهرماني", ACCENT_AMBER), ("وردي", ACCENT_RED)]:
+            tk.Radiobutton(
+                act_row, text=cname, variable=self.v_c_color, value=hex_c,
+                bg=BG_CARD, fg=hex_c, selectcolor=BG_ELEV,
+                activebackground=BG_CARD, activeforeground=hex_c,
+            ).pack(side="right", padx=4)
+        self._btn(
+            act_row,
+            "إظهار / إخفاء السهم الآن (Ctrl+Alt+M)",
+            BG_ELEV,
+            ACCENT_CYAN,
+            lambda: self.cursor_rescue.toggle_overlay_now() if self.cursor_rescue else None,
+        ).pack(side="left", padx=4)
 
         k_card = self._card(self.tab_mk, "إعدادات لوحة المفاتيح (Keyboard)")
         self.v_k_en = tk.BooleanVar(value=self.cfg.keyboard.enabled)
@@ -501,13 +584,21 @@ class UsbHubDesktopApp:
         m.invert_x = self.v_m_invx.get()
         m.invert_y = self.v_m_invy.get()
         m.swap_buttons = self.v_m_swap.get()
+        m.cursor_mode = self.v_c_mode.get()
+        m.enable_mouse_keys_keepalive = self.v_c_mk.get()
+        m.overlay_click_ring = self.v_c_ring.get()
+        m.prefer_raw_sendinput_windows = self.v_c_raw.get()
+        m.overlay_size = round(self.v_c_size.get(), 2)
+        m.overlay_color = self.v_c_color.get()
 
         k = self.cfg.keyboard
         k.enabled = self.v_k_en.get()
         k.clipboard_fallback_unicode = self.v_k_uni.get()
         k.restore_clipboard_after_paste = self.v_k_rst.get()
         save_config(self.cfg)
-        self.enqueue_log("[CFG] تم حفظ إعدادات الماوس والكيبورد بنجاح ✓")
+        if self.cursor_rescue:
+            self.cursor_rescue.notify_settings_changed()
+        self.enqueue_log("[CFG] تم حفظ إعدادات الماوس والكيبورد وإنقاذ المؤشر بنجاح ✓")
 
     def _save_pads_opts(self):
         for gs, v in ((self.cfg.playstation, self.ps_vars), (self.cfg.xbox, self.xb_vars)):
@@ -553,6 +644,8 @@ class UsbHubDesktopApp:
         self.root.after(150, self._pump_logs)
 
     def _on_close(self):
+        if self.cursor_rescue:
+            self.cursor_rescue.shutdown()
         self.watcher.stop()
         self.engine.shutdown()
         self.root.destroy()
@@ -562,6 +655,13 @@ def run_cli():
     cfg = load_config()
     def log(m): print(f"[{time.strftime('%H:%M:%S')}] {m}", flush=True)
     eng = UsbHubPcEngine(lambda: cfg, log, lambda k, v: log(f"[{k}] {v}"))
+    rescue = CursorRescueCoordinator(
+        get_mouse_cfg=lambda: cfg.mouse,
+        get_pos_fn=eng.injector.get_cursor_pos,
+        log_fn=log,
+        on_status_changed=lambda p, r: log(f"[CURSOR] {p} | {r}"),
+        root=None,
+    )
     watcher = PhoneUsbWatcher(
         get_settings_fn=lambda: cfg.general,
         log_fn=log,
@@ -571,6 +671,7 @@ def run_cli():
             request_launch_phone_app(dev.serial, cfg.general.phone_package, cfg.general.phone_activity, log) if cfg.general.auto_launch_phone_app else None,
         ),
     )
+    rescue.start()
     watcher.start()
     eng.start_hid()
     if "--display" in sys.argv:
@@ -581,6 +682,7 @@ def run_cli():
         while True:
             time.sleep(1)
     except KeyboardInterrupt:
+        rescue.shutdown()
         watcher.stop()
         eng.shutdown()
 

@@ -38,6 +38,7 @@ class UsbInstallerServer(private val context: Context) {
     private val bundledFiles = listOf(
         "usb_hub_pc.py",
         "config.py",
+        "cursor_rescue.py",
         "driver_manager.py",
         "adb_watcher.py",
         "devices.py",

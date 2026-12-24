@@ -28,7 +28,7 @@ jobs:
           $Out = "dist\usb-hub-pc-windows"
           New-Item -ItemType Directory -Force -Path "$Out\drivers\windows" | Out-Null
 
-          foreach ($f in @("usb_hub_pc.py","config.py","driver_manager.py","adb_watcher.py","devices.py","requirements.txt","INSTALL_WINDOWS.bat","UNINSTALL_WINDOWS.bat","start_usb_hub.bat","install_usb_hub_windows.ps1","README_AR.md")) {
+          foreach ($f in @("usb_hub_pc.py","config.py","cursor_rescue.py","driver_manager.py","adb_watcher.py","devices.py","requirements.txt","INSTALL_WINDOWS.bat","UNINSTALL_WINDOWS.bat","start_usb_hub.bat","install_usb_hub_windows.ps1","README_AR.md")) {
             Copy-Item "pc_companion\$f" "$Out\$f" -Force
           }
           Copy-Item "pc_companion\drivers\windows\*" "$Out\drivers\windows\" -Recurse -Force
@@ -71,7 +71,7 @@ jobs:
           OUT="dist/usb-hub-pc-linux"
           mkdir -p "$OUT/drivers/linux"
 
-          for f in usb_hub_pc.py config.py driver_manager.py adb_watcher.py devices.py requirements.txt setup_linux_macos.sh README_AR.md; do
+          for f in usb_hub_pc.py config.py cursor_rescue.py driver_manager.py adb_watcher.py devices.py requirements.txt setup_linux_macos.sh README_AR.md; do
             cp -f "pc_companion/$f" "$OUT/$f"
           done
           cp -rf pc_companion/drivers/linux/* "$OUT/drivers/linux/"
@@ -109,7 +109,7 @@ jobs:
           OUT="dist/usb-hub-pc-macos"
           mkdir -p "$OUT/drivers/macos"
 
-          for f in usb_hub_pc.py config.py driver_manager.py adb_watcher.py devices.py requirements.txt setup_linux_macos.sh README_AR.md; do
+          for f in usb_hub_pc.py config.py cursor_rescue.py driver_manager.py adb_watcher.py devices.py requirements.txt setup_linux_macos.sh README_AR.md; do
             cp -f "pc_companion/$f" "$OUT/$f"
           done
           cp -rf pc_companion/drivers/macos/* "$OUT/drivers/macos/"

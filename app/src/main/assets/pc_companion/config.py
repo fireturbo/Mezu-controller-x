@@ -45,6 +45,12 @@ class MouseSettings:
     invert_x: bool = False
     invert_y: bool = False
     swap_buttons: bool = False
+    cursor_mode: str = "auto"  # "auto" | "always" | "off"
+    enable_mouse_keys_keepalive: bool = True
+    overlay_size: float = 1.15
+    overlay_color: str = "#00D4FF"
+    overlay_click_ring: bool = True
+    prefer_raw_sendinput_windows: bool = True
 
 
 @dataclass

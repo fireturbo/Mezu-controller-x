@@ -19,6 +19,7 @@ import time
 from typing import Callable, List, Optional
 
 from config import AppConfig
+from cursor_rescue import WindowsRawMouseInjector
 
 # Optional OS control dependencies
 try:
@@ -175,17 +176,41 @@ def _shape_trigger(raw_val: int, sensitivity: float) -> int:
 class HidInjector:
     """Injects binary HID frames as real OS hardware devices respecting per-device AppConfig settings."""
 
-    def __init__(self, get_cfg: Callable[[], AppConfig], log_fn: Callable[[str], None], send_feedback_fn: Callable[[int, int], None]):
+    def __init__(
+        self,
+        get_cfg: Callable[[], AppConfig],
+        log_fn: Callable[[str], None],
+        send_feedback_fn: Callable[[int, int], None],
+        on_mouse_buttons_fn: Optional[Callable[[int], None]] = None,
+    ):
         self.get_cfg = get_cfg
         self.log = log_fn
         self.send_feedback = send_feedback_fn
+        self.on_mouse_buttons = on_mouse_buttons_fn
         self.mouse = MouseController() if HAS_PYNPUT else None
+        self.raw_mouse = WindowsRawMouseInjector()
         self.keyboard = KeyboardController() if HAS_PYNPUT else None
         self.prev_mouse_btns = 0
+        self.last_cursor_pos = (500, 400)
         self.xbox_pad = None
         self.ds4_pad = None
         self.monitor_rect = {"left": 0, "top": 0, "width": 1920, "height": 1080}
         self.update_monitor(self.get_cfg().display.monitor_index)
+
+    def get_cursor_pos(self) -> tuple[int, int]:
+        pos = self.raw_mouse.get_cursor_pos()
+        if pos is not None:
+            self.last_cursor_pos = pos
+            return pos
+        if self.mouse is not None:
+            try:
+                p = self.mouse.position
+                if p is not None and len(p) == 2:
+                    self.last_cursor_pos = (int(p[0]), int(p[1]))
+                    return self.last_cursor_pos
+            except Exception:
+                pass
+        return self.last_cursor_pos
 
     def update_monitor(self, idx: int) -> None:
         if not HAS_SCREEN:
@@ -267,7 +292,10 @@ class HidInjector:
 
     def handle_mouse(self, payload: bytes) -> None:
         mcfg = self.get_cfg().mouse
-        if not mcfg.enabled or not self.mouse or len(payload) < 9:
+        if not mcfg.enabled or len(payload) < 9:
+            return
+        use_raw = bool(getattr(mcfg, "prefer_raw_sendinput_windows", True)) and self.raw_mouse.available
+        if not use_raw and not self.mouse:
             return
         btns, dx, dy, wv, wh = struct.unpack(">Bhhhh", payload[:9])
 
@@ -278,30 +306,48 @@ class HidInjector:
         sdx = int(round(dx * mcfg.sensitivity))
         sdy = int(round(dy * mcfg.sensitivity))
         if sdx != 0 or sdy != 0:
-            self.mouse.move(sdx, sdy)
+            moved = self.raw_mouse.move_relative(sdx, sdy) if use_raw else False
+            if moved:
+                pos = self.raw_mouse.get_cursor_pos()
+                if pos is not None:
+                    self.last_cursor_pos = pos
+                else:
+                    self.last_cursor_pos = (self.last_cursor_pos[0] + sdx, self.last_cursor_pos[1] + sdy)
+            elif self.mouse:
+                self.mouse.move(sdx, sdy)
+                self.last_cursor_pos = (self.last_cursor_pos[0] + sdx, self.last_cursor_pos[1] + sdy)
 
         if wv != 0 or wh != 0:
             dir_mul = -1.0 if mcfg.natural_scroll else 1.0
-            self.mouse.scroll(
-                int(round(wh * mcfg.scroll_speed)),
-                int(round(-wv * mcfg.scroll_speed * dir_mul)),
-            )
+            sx_val = int(round(wh * mcfg.scroll_speed))
+            sy_val = int(round(-wv * mcfg.scroll_speed * dir_mul))
+            scrolled = self.raw_mouse.scroll(sx_val, sy_val) if use_raw else False
+            if not scrolled and self.mouse:
+                self.mouse.scroll(sx_val, sy_val)
 
-        left_b = MouseButton.right if mcfg.swap_buttons else MouseButton.left
-        right_b = MouseButton.left if mcfg.swap_buttons else MouseButton.right
-        btn_map = [(0x01, left_b), (0x02, right_b), (0x04, MouseButton.middle)]
-        if hasattr(MouseButton, "x1"):
-            btn_map.append((0x08, MouseButton.x1))
-        if hasattr(MouseButton, "x2"):
-            btn_map.append((0x10, MouseButton.x2))
+        if mcfg.swap_buttons:
+            btn_defs = [(0x01, "right", MouseButton.right if MouseButton else None),
+                        (0x02, "left", MouseButton.left if MouseButton else None)]
+        else:
+            btn_defs = [(0x01, "left", MouseButton.left if MouseButton else None),
+                        (0x02, "right", MouseButton.right if MouseButton else None)]
+        btn_defs.append((0x04, "middle", MouseButton.middle if MouseButton else None))
+        btn_defs.append((0x08, "x1", getattr(MouseButton, "x1", None) if MouseButton else None))
+        btn_defs.append((0x10, "x2", getattr(MouseButton, "x2", None) if MouseButton else None))
 
-        for mask, button in btn_map:
+        for mask, raw_name, button in btn_defs:
             was = (self.prev_mouse_btns & mask) != 0
             now = (btns & mask) != 0
-            if now and not was:
-                self.mouse.press(button)
-            elif was and not now:
-                self.mouse.release(button)
+            if now != was:
+                sent = self.raw_mouse.press_button(raw_name, now) if use_raw else False
+                if not sent and self.mouse and button is not None:
+                    if now:
+                        self.mouse.press(button)
+                    else:
+                        self.mouse.release(button)
+
+        if btns != self.prev_mouse_btns and self.on_mouse_buttons is not None:
+            self.on_mouse_buttons(btns)
         self.prev_mouse_btns = btns
 
     def handle_key(self, payload: bytes) -> None:
@@ -509,13 +555,19 @@ class HidInjector:
 class UsbHubPcEngine:
     """Coordinates HID bridge, display streamer, virtual webcam, and rumble feedback."""
 
-    def __init__(self, get_cfg: Callable[[], AppConfig], log_fn: Callable[[str], None], on_status_fn: Callable[[str, str], None]):
+    def __init__(
+        self,
+        get_cfg: Callable[[], AppConfig],
+        log_fn: Callable[[str], None],
+        on_status_fn: Callable[[str, str], None],
+        on_mouse_buttons_fn: Optional[Callable[[int], None]] = None,
+    ):
         self.get_cfg = get_cfg
         self.log = log_fn
         self.on_status = on_status_fn
         self._active_hid_sock: Optional[socket.socket] = None
         self._sock_lock = threading.Lock()
-        self.injector = HidInjector(get_cfg, log_fn, self.send_rumble_feedback)
+        self.injector = HidInjector(get_cfg, log_fn, self.send_rumble_feedback, on_mouse_buttons_fn)
         self.running_hid = False
         self.running_display = False
         self.running_vcam = False
