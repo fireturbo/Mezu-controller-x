@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -48,16 +49,19 @@ import com.example.ui.screens.HubScreen
 import com.example.ui.screens.KeyboardScreen
 import com.example.ui.screens.MouseScreen
 import com.example.ui.screens.PlayStationScreen
+import com.example.ui.screens.UpdatesScreen
 import com.example.ui.screens.UsbSetupScreen
 import com.example.ui.screens.WebcamScreen
 import com.example.ui.screens.XboxScreen
 import com.example.ui.theme.UsbHubTheme
+import com.example.updater.UpdateNotificationHelper
 import com.example.viewmodel.UsbHubViewModel
 
 private sealed interface AppDestination {
     data object Hub : AppDestination
     data object Setup : AppDestination
     data object Appearance : AppDestination
+    data object Updates : AppDestination
     data class Controller(val type: PeripheralType) : AppDestination
     data class Settings(val type: PeripheralType) : AppDestination
 }
@@ -71,31 +75,65 @@ private enum class TopTab(val labelAr: String, val icon: ImageVector) {
 
 class MainActivity : ComponentActivity() {
     private val viewModel: UsbHubViewModel by viewModels()
+    private val openUpdatesSignal = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleLaunchIntent(intent)
         enableEdgeToEdge()
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
+            val openUpdates by openUpdatesSignal
             UsbHubTheme(appearance = state.appearance) {
-                UsbHubApp(viewModel = viewModel)
+                UsbHubApp(
+                    viewModel = viewModel,
+                    openUpdatesRequest = openUpdates,
+                    onConsumeOpenUpdates = { openUpdatesSignal.value = false },
+                )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleLaunchIntent(intent)
+    }
+
+    private fun handleLaunchIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(UpdateNotificationHelper.EXTRA_OPEN_UPDATES, false) == true) {
+            openUpdatesSignal.value = true
+            intent.removeExtra(UpdateNotificationHelper.EXTRA_OPEN_UPDATES)
         }
     }
 }
 
 @Composable
-private fun UsbHubApp(viewModel: UsbHubViewModel) {
+private fun UsbHubApp(
+    viewModel: UsbHubViewModel,
+    openUpdatesRequest: Boolean,
+    onConsumeOpenUpdates: () -> Unit,
+) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val displayFrame by viewModel.displayFrame.collectAsStateWithLifecycle()
     val displayBitrate by viewModel.displayBitrateMbps.collectAsStateWithLifecycle()
     val displaySize by viewModel.displayFrameSize.collectAsStateWithLifecycle()
     val installerRunning by viewModel.installerRunning.collectAsStateWithLifecycle()
     val installerDownloads by viewModel.installerDownloads.collectAsStateWithLifecycle()
+    val updateConfig by viewModel.updateConfig.collectAsStateWithLifecycle()
+    val updateState by viewModel.updateState.collectAsStateWithLifecycle()
+    val hasUnseenUpdate by viewModel.hasUnseenUpdate.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
     var destination by remember { mutableStateOf<AppDestination>(AppDestination.Hub) }
     var activeTab by remember { mutableStateOf(TopTab.DEVICES) }
+
+    LaunchedEffect(openUpdatesRequest) {
+        if (openUpdatesRequest) {
+            destination = AppDestination.Updates
+            onConsumeOpenUpdates()
+        }
+    }
 
     LaunchedEffect(state.statusToast) {
         val msg = state.statusToast ?: return@LaunchedEffect
@@ -109,6 +147,7 @@ private fun UsbHubApp(viewModel: UsbHubViewModel) {
             is AppDestination.Settings -> AppDestination.Controller(cur.type)
             is AppDestination.Controller -> AppDestination.Hub
             AppDestination.Appearance -> AppDestination.Hub
+            AppDestination.Updates -> AppDestination.Hub
             is AppDestination.Setup -> {
                 activeTab = TopTab.DEVICES
                 AppDestination.Hub
@@ -163,7 +202,10 @@ private fun UsbHubApp(viewModel: UsbHubViewModel) {
         val isEdgeToEdgeWhiteGamepad =
             (curType == PeripheralType.PLAYSTATION && state.playStationSettings.visualSkin == "DualSense الأبيض") ||
                 (curType == PeripheralType.XBOX && state.xboxSettings.visualSkin == "Xbox الأبيض")
-        val showChrome = destination !is AppDestination.Settings && destination !is AppDestination.Appearance && !isFullScreenGamepad
+        val showChrome = destination !is AppDestination.Settings &&
+            destination !is AppDestination.Appearance &&
+            destination !is AppDestination.Updates &&
+            !isFullScreenGamepad
         val showBottomNav = !isWide && showChrome
 
         Scaffold(
@@ -218,6 +260,8 @@ private fun UsbHubApp(viewModel: UsbHubViewModel) {
                             onSelectTransport = viewModel::setTransportMode,
                             onRefresh = viewModel::refreshHardware,
                             onOpenAppearance = { destination = AppDestination.Appearance },
+                            onOpenUpdates = { destination = AppDestination.Updates },
+                            hasUnseenUpdate = hasUnseenUpdate,
                             onOpenSetup = { navigateToTab(TopTab.SETUP) },
                         )
 
@@ -226,6 +270,20 @@ private fun UsbHubApp(viewModel: UsbHubViewModel) {
                             onSelectPreset = viewModel::setThemePreset,
                             onUpdateAppearance = viewModel::updateAppearance,
                             onResetToThemeDefaults = viewModel::resetAppearanceToThemeDefaults,
+                            onBack = { destination = AppDestination.Hub },
+                        )
+
+                        AppDestination.Updates -> UpdatesScreen(
+                            config = updateConfig,
+                            updateState = updateState,
+                            onCheckForUpdates = viewModel::checkForUpdates,
+                            onDownloadUpdate = viewModel::downloadAppUpdate,
+                            onInstallUpdate = viewModel::installAppUpdate,
+                            onSaveRepository = viewModel::saveUpdateRepository,
+                            onToggleAutoCheck = viewModel::setUpdateAutoCheck,
+                            onTogglePreReleases = viewModel::setUpdatePreReleases,
+                            onOpenNotificationSettings = viewModel::openNotificationSettings,
+                            onMarkViewed = viewModel::markUpdatesViewed,
                             onBack = { destination = AppDestination.Hub },
                         )
 
@@ -238,6 +296,8 @@ private fun UsbHubApp(viewModel: UsbHubViewModel) {
                             onRestartBridge = viewModel::restartHidBridge,
                             onClearLogs = viewModel::clearLogs,
                             onNotify = viewModel::notifyToast,
+                            onOpenUpdates = { destination = AppDestination.Updates },
+                            hasUnseenUpdate = hasUnseenUpdate,
                         )
 
                         is AppDestination.Settings -> DeviceSettingsScreen(

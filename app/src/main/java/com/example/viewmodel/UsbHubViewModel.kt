@@ -23,6 +23,7 @@ import com.example.data.XboxSettings
 import com.example.ui.theme.AppThemePreset
 import com.example.ui.theme.AppearanceSettings
 import com.example.ui.theme.AppearanceStore
+import com.example.updater.AppUpdateManager
 import com.example.usb.EthernetMonitor
 import com.example.usb.EthernetTelemetry
 import com.example.usb.GyroMotionEngine
@@ -100,6 +101,7 @@ class UsbHubViewModel(application: Application) : AndroidViewModel(application) 
     val usbServer = UsbBridgeServer(application)
     val installerServer = UsbInstallerServer(application)
     val gyroEngine = GyroMotionEngine(application)
+    val updateManager = AppUpdateManager(application, viewModelScope)
     private val ethernetMonitor = EthernetMonitor()
 
     private val _transportMode = MutableStateFlow(TransportMode.USB_BRIDGE)
@@ -115,6 +117,9 @@ class UsbHubViewModel(application: Application) : AndroidViewModel(application) 
     val installerRunning = installerServer.isRunning
     val installerDownloads = installerServer.downloadCount
     val gyroReading = gyroEngine.reading
+    val updateConfig = updateManager.config
+    val updateState = updateManager.updateState
+    val hasUnseenUpdate = updateManager.hasUnseenUpdate
 
     private val coreFlow = combine(
         _transportMode,
@@ -218,6 +223,9 @@ class UsbHubViewModel(application: Application) : AndroidViewModel(application) 
             usbServer.startHidBridge(28900)
             installerServer.start(UsbInstallerServer.INSTALLER_PORT)
             repository.logEvent(PeripheralType.MOUSE, TransportMode.USB_BRIDGE, "بدء خادم USB (28900) وبوابة التثبيت (28903)")
+            if (updateManager.config.value.autoCheckEnabled && updateManager.config.value.isConfigured) {
+                updateManager.checkForUpdates(manual = false)
+            }
         }
         viewModelScope.launch(Dispatchers.IO) {
             while (isActive) {
@@ -561,8 +569,49 @@ class UsbHubViewModel(application: Application) : AndroidViewModel(application) 
         _statusToast.value = null
     }
 
+    fun checkForUpdates() {
+        updateManager.checkForUpdates(manual = true, onMessage = ::notifyToast)
+    }
+
+    fun downloadAppUpdate() {
+        updateManager.downloadUpdate(onMessage = ::notifyToast)
+    }
+
+    fun installAppUpdate(filePath: String) {
+        updateManager.installUpdate(filePath, onMessage = ::notifyToast)
+    }
+
+    fun saveUpdateRepository(owner: String, repo: String, includePreReleases: Boolean) {
+        val next = updateManager.saveRepository(owner, repo, includePreReleases)
+        if (next.isConfigured) {
+            notifyToast("تم حفظ مستودع التحديثات: ${next.repositorySlug}")
+            updateManager.checkForUpdates(manual = true, onMessage = ::notifyToast)
+        }
+    }
+
+    fun setUpdateAutoCheck(enabled: Boolean) {
+        updateManager.setAutoCheckEnabled(enabled)
+        notifyToast(
+            if (enabled) "تم تفعيل إشعارات وفحص التحديثات التلقائي"
+            else "تم إيقاف الفحص التلقائي للتحديثات"
+        )
+    }
+
+    fun setUpdatePreReleases(include: Boolean) {
+        updateManager.setIncludePreReleases(include)
+    }
+
+    fun markUpdatesViewed() {
+        updateManager.markUpdatesViewed()
+    }
+
+    fun openNotificationSettings() {
+        updateManager.openNotificationSettings()
+    }
+
     override fun onCleared() {
         super.onCleared()
+        updateManager.close()
         gyroEngine.stop()
         installerServer.stop()
         usbServer.shutdown()

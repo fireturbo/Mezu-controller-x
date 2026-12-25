@@ -20,10 +20,12 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -60,6 +62,8 @@ fun HubScreen(
     onSelectTransport: (TransportMode) -> Unit,
     onRefresh: () -> Unit,
     onOpenAppearance: () -> Unit,
+    onOpenUpdates: () -> Unit,
+    hasUnseenUpdate: Boolean,
     onOpenSetup: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -121,7 +125,30 @@ fun HubScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         StatusPill(state = state.connectionState)
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Box {
+                                IconButton(
+                                    onClick = onOpenUpdates,
+                                    modifier = Modifier.testTag("hub_updates_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.SystemUpdate,
+                                        contentDescription = "التحقق من التحديثات",
+                                        tint = Color.White,
+                                    )
+                                }
+                                if (hasUnseenUpdate) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(top = 10.dp, end = 10.dp)
+                                            .size(9.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.secondary)
+                                            .border(1.5.dp, Color(0xFF0B0E14), CircleShape),
+                                    )
+                                }
+                            }
                             IconButton(
                                 onClick = onRefresh,
                                 modifier = Modifier.testTag("hub_refresh_button"),

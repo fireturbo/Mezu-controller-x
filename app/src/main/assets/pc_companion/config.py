@@ -32,7 +32,7 @@ class GeneralSettings:
     auto_start_display: bool = False
     auto_start_vcam: bool = False
     preferred_serial: str = ""
-    phone_package: str = "com.aistudio.usbhub.kxmptr"
+    phone_package: str = "com.mezutec.usbhub"
     phone_activity: str = "com.example.MainActivity"
 
 

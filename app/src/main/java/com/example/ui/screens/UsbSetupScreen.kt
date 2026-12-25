@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.DeveloperMode
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -48,6 +49,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.data.TransportMode
 import com.example.ui.components.MonoText
 import com.example.ui.components.StatusPill
@@ -68,6 +70,8 @@ fun UsbSetupScreen(
     onRestartBridge: () -> Unit,
     onClearLogs: () -> Unit,
     onNotify: (String) -> Unit,
+    onOpenUpdates: () -> Unit,
+    hasUnseenUpdate: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -141,6 +145,57 @@ fun UsbSetupScreen(
                         Spacer(modifier = Modifier.size(4.dp))
                         Text("خيارات المطور")
                     }
+                }
+            }
+        }
+
+        // OTA Updates Card (kmp-app-updater)
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surface,
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(
+                    width = 1.dp,
+                    color = if (hasUnseenUpdate) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                    shape = RoundedCornerShape(18.dp),
+                ),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SystemUpdate,
+                        contentDescription = null,
+                        tint = if (hasUnseenUpdate) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
+                    )
+                    Column {
+                        Text(
+                            text = if (hasUnseenUpdate) "يتوفر تحديث جديد" else "تحديثات التطبيق",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "الإصدار الحالي ${BuildConfig.VERSION_NAME}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Button(
+                    onClick = onOpenUpdates,
+                    modifier = Modifier.testTag("setup_open_updates_button"),
+                ) {
+                    Text("التحقق من التحديثات")
                 }
             }
         }
