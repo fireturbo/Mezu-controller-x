@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,15 +16,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material3.Icon
@@ -49,6 +48,7 @@ import com.example.ui.components.HardwareActionTile
 import com.example.ui.components.MetricBadge
 import com.example.ui.components.MonoText
 import com.example.ui.components.StatusPill
+import com.example.ui.theme.LocalDesignTokens
 import com.example.viewmodel.UsbHubUiState
 
 @Composable
@@ -59,25 +59,35 @@ fun HubScreen(
     onOpenSettings: (PeripheralType) -> Unit,
     onSelectTransport: (TransportMode) -> Unit,
     onRefresh: () -> Unit,
-    onToggleTheme: () -> Unit,
+    onOpenAppearance: () -> Unit,
     onOpenSetup: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val tokens = LocalDesignTokens.current
+    val gridGap = (tokens.spacingUnitDp * 0.85f).coerceIn(8f, 20f).dp
+    val cardRadius = tokens.cornerRadiusDp.dp
+    val heroShape = RoundedCornerShape((tokens.cornerRadiusDp * 1.25f).coerceIn(0f, 24f).dp)
+    val borderWidth = tokens.borderWidthDp.dp
+    val shadow = tokens.shadowElevationDp.dp
+
     LazyVerticalGrid(
         columns = GridCells.Fixed(if (isWideScreen) 3 else 2),
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(horizontal = tokens.spacingUnitDp.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(gridGap),
+        verticalArrangement = Arrangement.spacedBy(gridGap),
     ) {
-        // Hero Banner with generated studio hardware artwork
         item(span = { GridItemSpan(maxLineSpan) }) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(176.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(24.dp))
+                    .height(172.dp)
+                    .clip(heroShape)
+                    .then(
+                        if (borderWidth > 0.dp) {
+                            Modifier.border(borderWidth, MaterialTheme.colorScheme.outlineVariant, heroShape)
+                        } else Modifier
+                    )
                     .clickable(onClick = onOpenSetup)
                     .testTag("hero_usb_banner"),
             ) {
@@ -123,44 +133,44 @@ fun HubScreen(
                                 )
                             }
                             IconButton(
-                                onClick = onToggleTheme,
-                                modifier = Modifier.testTag("hub_theme_toggle"),
+                                onClick = onOpenAppearance,
+                                modifier = Modifier.testTag("hub_appearance_button"),
                             ) {
                                 Icon(
-                                    imageVector = if (state.darkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                                    contentDescription = "تبديل المظهر",
+                                    imageVector = Icons.Rounded.Palette,
+                                    contentDescription = "المظهر والتخصيص",
                                     tint = Color.White,
                                 )
                             }
                         }
                     }
 
-                    Column {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = "محول USB",
                             style = MaterialTheme.typography.headlineLarge,
                             color = Color.White,
                         )
                         Text(
-                            text = "7 أجهزة كمبيوتر طرفية عبر كابل USB واحد",
+                            text = "تحكم مباشر عبر كابل واحد",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = Color(0xFFD6E2F0),
+                            color = Color(0xFFD8DFE6),
                         )
                     }
                 }
             }
         }
 
-        // Live USB Hardware & Transport Bar
         item(span = { GridItemSpan(maxLineSpan) }) {
+            val modeShape = RoundedCornerShape((tokens.cornerRadiusDp * 0.72f).coerceIn(0f, 18f).dp)
             Surface(
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(cardRadius),
                 color = MaterialTheme.colorScheme.surface,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp)),
+                shadowElevation = shadow,
+                border = if (borderWidth > 0.dp) BorderStroke(borderWidth, MaterialTheme.colorScheme.outlineVariant) else null,
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
+                Column(modifier = Modifier.padding(tokens.spacingUnitDp.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -176,13 +186,14 @@ fun HubScreen(
                                 tint = MaterialTheme.colorScheme.primary,
                             )
                             Text(
-                                text = "حالة الكابل ووضع التشغيل",
+                                text = "حالة الاتصال",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                         }
-                        MonoText(
-                            text = if (state.hardware.isUsbCablePlugged) "USB PLUGGED" else "NO CABLE",
+                        Text(
+                            text = if (state.hardware.isUsbCablePlugged) "متصل" else "غير متصل",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = if (state.hardware.isUsbCablePlugged) {
                                 MaterialTheme.colorScheme.secondary
                             } else {
@@ -199,24 +210,23 @@ fun HubScreen(
                         TransportMode.entries.forEach { mode ->
                             val selected = state.transportMode == mode
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
+                                shape = modeShape,
                                 color = if (selected) {
                                     MaterialTheme.colorScheme.primaryContainer
                                 } else {
                                     MaterialTheme.colorScheme.surfaceContainer
                                 },
+                                border = BorderStroke(
+                                    width = if (selected) 1.25.dp else borderWidth.coerceAtMost(1.dp),
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.outlineVariant
+                                    },
+                                ),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .border(
-                                        width = 1.dp,
-                                        color = if (selected) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.outlineVariant
-                                        },
-                                        shape = RoundedCornerShape(12.dp),
-                                    )
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .clip(modeShape)
                                     .clickable { onSelectTransport(mode) }
                                     .testTag("transport_${mode.name.lowercase()}"),
                             ) {
@@ -263,7 +273,6 @@ fun HubScreen(
             }
         }
 
-        // Section Heading
         item(span = { GridItemSpan(maxLineSpan) }) {
             Row(
                 modifier = Modifier
@@ -273,12 +282,13 @@ fun HubScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "الأجهزة الطرفية المتاحة",
+                    text = "الأجهزة الطرفية",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onBackground,
                 )
-                MonoText(
-                    text = "7 MODES",
+                Text(
+                    text = "7 أجهزة",
+                    style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }

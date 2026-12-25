@@ -20,6 +20,9 @@ import com.example.data.UsbHubDatabase
 import com.example.data.UsbHubRepository
 import com.example.data.WebcamSettings
 import com.example.data.XboxSettings
+import com.example.ui.theme.AppThemePreset
+import com.example.ui.theme.AppearanceSettings
+import com.example.ui.theme.AppearanceStore
 import com.example.usb.EthernetMonitor
 import com.example.usb.EthernetTelemetry
 import com.example.usb.GyroMotionEngine
@@ -41,6 +44,7 @@ import kotlinx.coroutines.launch
 
 data class UsbHubUiState(
     val transportMode: TransportMode = TransportMode.USB_BRIDGE,
+    val appearance: AppearanceSettings = AppearanceSettings(),
     val darkTheme: Boolean = true,
     val activePeripheral: PeripheralType = PeripheralType.MOUSE,
     val connectionState: ConnectionState = ConnectionState.DISCONNECTED,
@@ -92,13 +96,14 @@ data class UsbHubUiState(
 class UsbHubViewModel(application: Application) : AndroidViewModel(application) {
     private val db = UsbHubDatabase.getInstance(application)
     private val repository = UsbHubRepository(db)
+    private val appearanceStore = AppearanceStore(application)
     val usbServer = UsbBridgeServer(application)
     val installerServer = UsbInstallerServer(application)
     val gyroEngine = GyroMotionEngine(application)
     private val ethernetMonitor = EthernetMonitor()
 
     private val _transportMode = MutableStateFlow(TransportMode.USB_BRIDGE)
-    private val _darkTheme = MutableStateFlow(true)
+    private val _appearance = MutableStateFlow(appearanceStore.load())
     private val _activePeripheral = MutableStateFlow(PeripheralType.MOUSE)
     private val _ethernetTelemetry = MutableStateFlow(EthernetTelemetry())
     private val _statusToast = MutableStateFlow<String?>(null)
@@ -113,12 +118,12 @@ class UsbHubViewModel(application: Application) : AndroidViewModel(application) 
 
     private val coreFlow = combine(
         _transportMode,
-        _darkTheme,
+        _appearance,
         _activePeripheral,
         usbServer.connectionState,
         usbServer.hardwareSnapshot,
-    ) { mode, dark, active, conn, hw ->
-        CoreSlice(mode, dark, active, conn, hw)
+    ) { mode, appearance, active, conn, hw ->
+        CoreSlice(mode, appearance, active, conn, hw)
     }
 
     private val dbFlow = combine(
@@ -166,7 +171,8 @@ class UsbHubViewModel(application: Application) : AndroidViewModel(application) 
 
         UsbHubUiState(
             transportMode = core.mode,
-            darkTheme = core.dark,
+            appearance = core.appearance,
+            darkTheme = core.appearance.preset.isDark,
             activePeripheral = core.active,
             connectionState = if (core.mode == TransportMode.CONFIGFS_ROOT && core.hw.configFsStatus.isRootReady) {
                 ConnectionState.ROOT_ACTIVE
@@ -195,9 +201,13 @@ class UsbHubViewModel(application: Application) : AndroidViewModel(application) 
             isGyroAvailable = gyroEngine.isAvailable,
             statusToast = metrics.toast,
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UsbHubUiState())
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000),
+        UsbHubUiState(appearance = _appearance.value, darkTheme = _appearance.value.preset.isDark),
+    )
 
-    private data class CoreSlice(val mode: TransportMode, val dark: Boolean, val active: PeripheralType, val conn: ConnectionState, val hw: UsbHardwareSnapshot)
+    private data class CoreSlice(val mode: TransportMode, val appearance: AppearanceSettings, val active: PeripheralType, val conn: ConnectionState, val hw: UsbHardwareSnapshot)
     private data class DbSlice(val profiles: List<DeviceProfileEntity>, val macros: List<MacroItemEntity>, val remaps: List<ButtonRemapEntity>, val logs: List<ConnectionLogEntity>)
     private data class MetricsSlice(val pkts: Long, val hex: String, val client: String?, val eth: EthernetTelemetry, val toast: String?)
     private data class MediaSlice(val webRun: Boolean, val webViewers: Int, val webFrames: Long, val dispRun: Boolean, val dispFps: Int)
@@ -232,8 +242,35 @@ class UsbHubViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun setThemePreset(preset: AppThemePreset) {
+        val next = _appearance.value.copy(
+            themeId = preset.id,
+            primaryOverrideHex = null,
+            secondaryOverrideHex = null,
+        )
+        _appearance.value = next
+        appearanceStore.save(next)
+    }
+
+    fun updateAppearance(settings: AppearanceSettings) {
+        _appearance.value = settings
+        appearanceStore.save(settings)
+    }
+
+    fun resetAppearanceToThemeDefaults() {
+        val next = _appearance.value.resetToPresetDefaults()
+        _appearance.value = next
+        appearanceStore.save(next)
+        notifyToast("تمت إعادة ضبط إعدادات الثيم")
+    }
+
     fun toggleTheme() {
-        _darkTheme.value = !_darkTheme.value
+        val target = if (_appearance.value.preset.isDark) {
+            AppThemePreset.LIGHT_MINIMAL
+        } else {
+            AppThemePreset.DARK_ELEGANT
+        }
+        setThemePreset(target)
     }
 
     fun setTransportMode(mode: TransportMode) {

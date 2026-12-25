@@ -1,6 +1,8 @@
 package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -51,6 +53,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.data.ConnectionState
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LocalDesignTokens
 import kotlin.math.hypot
 
 @Composable
@@ -81,6 +84,7 @@ fun StatusPill(
             ConnectionState.ERROR -> MaterialTheme.colorScheme.error
             ConnectionState.DISCONNECTED -> MaterialTheme.colorScheme.onSurfaceVariant
         },
+        animationSpec = tween(220),
         label = "status_pill_color",
     )
     Row(
@@ -116,12 +120,14 @@ fun PeripheralHeaderBar(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val tokens = LocalDesignTokens.current
+    val border = tokens.borderWidthDp.dp
     Surface(
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 2.dp,
-        modifier = modifier
-            .fillMaxWidth()
-            .border(width = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant),
+        tonalElevation = 1.dp,
+        shadowElevation = (tokens.shadowElevationDp * 0.4f).dp,
+        border = if (border > 0.dp) BorderStroke(border.coerceAtMost(1.dp), MaterialTheme.colorScheme.outlineVariant) else null,
+        modifier = modifier.fillMaxWidth(),
     ) {
         Row(
             modifier = Modifier
@@ -369,20 +375,29 @@ fun MetricBadge(
     accent: Color,
     modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+    val tokens = LocalDesignTokens.current
+    val shape = RoundedCornerShape((tokens.cornerRadiusDp * 0.8f).coerceIn(0f, 20f).dp)
+    val animatedAccent by animateColorAsState(accent, tween(220), label = "metric_accent")
+    Surface(
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = if (tokens.borderWidthDp > 0f) BorderStroke(tokens.borderWidthDp.dp, MaterialTheme.colorScheme.outlineVariant) else null,
+        modifier = modifier,
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(modifier = Modifier.height(3.dp))
-        MonoText(text = value, color = accent)
+        Column(
+            modifier = Modifier.padding(
+                horizontal = (tokens.spacingUnitDp * 0.85f).coerceIn(8f, 18f).dp,
+                vertical = (tokens.spacingUnitDp * 0.65f).coerceIn(6f, 14f).dp,
+            ),
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(modifier = Modifier.height(3.dp))
+            MonoText(text = value, color = animatedAccent)
+        }
     }
 }
 
@@ -398,18 +413,24 @@ fun HardwareActionTile(
     modifier: Modifier = Modifier,
     iconContent: @Composable () -> Unit,
 ) {
+    val tokens = LocalDesignTokens.current
+    val cardShape = RoundedCornerShape(tokens.cornerRadiusDp.dp)
+    val iconShape = RoundedCornerShape((tokens.cornerRadiusDp * 0.72f).coerceIn(0f, 16f).dp)
+    val badgeShape = RoundedCornerShape((tokens.cornerRadiusDp * 0.48f).coerceIn(0f, 12f).dp)
+    val tilePad = tokens.spacingUnitDp.dp
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = cardShape,
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 1.dp,
+        shadowElevation = tokens.shadowElevationDp.dp,
+        border = if (tokens.borderWidthDp > 0f) BorderStroke(tokens.borderWidthDp.dp, MaterialTheme.colorScheme.outlineVariant) else null,
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
-            .clip(RoundedCornerShape(18.dp))
+            .clip(cardShape)
             .clickable(onClick = onClick)
             .testTag(testTag),
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(tilePad)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -418,9 +439,9 @@ fun HardwareActionTile(
                 Box(
                     modifier = Modifier
                         .size(44.dp)
-                        .clip(RoundedCornerShape(13.dp))
-                        .background(accent.copy(alpha = 0.14f))
-                        .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(13.dp)),
+                        .clip(iconShape)
+                        .background(accent.copy(alpha = 0.12f))
+                        .border(1.dp, accent.copy(alpha = 0.28f), iconShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     iconContent()
@@ -443,7 +464,7 @@ fun HardwareActionTile(
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            Spacer(modifier = Modifier.height(2.dp))
+            Spacer(modifier = Modifier.height(3.dp))
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
@@ -453,8 +474,8 @@ fun HardwareActionTile(
             Spacer(modifier = Modifier.height(10.dp))
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(accent.copy(alpha = 0.1f))
+                    .clip(badgeShape)
+                    .background(accent.copy(alpha = 0.10f))
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

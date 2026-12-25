@@ -40,6 +40,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.PeripheralType
+import com.example.ui.screens.AppearanceScreen
 import com.example.ui.screens.DeviceSettingsScreen
 import com.example.ui.screens.DisplayScreen
 import com.example.ui.screens.EthernetScreen
@@ -56,6 +57,7 @@ import com.example.viewmodel.UsbHubViewModel
 private sealed interface AppDestination {
     data object Hub : AppDestination
     data object Setup : AppDestination
+    data object Appearance : AppDestination
     data class Controller(val type: PeripheralType) : AppDestination
     data class Settings(val type: PeripheralType) : AppDestination
 }
@@ -75,7 +77,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
-            UsbHubTheme(darkTheme = state.darkTheme) {
+            UsbHubTheme(appearance = state.appearance) {
                 UsbHubApp(viewModel = viewModel)
             }
         }
@@ -106,6 +108,7 @@ private fun UsbHubApp(viewModel: UsbHubViewModel) {
         destination = when (val cur = destination) {
             is AppDestination.Settings -> AppDestination.Controller(cur.type)
             is AppDestination.Controller -> AppDestination.Hub
+            AppDestination.Appearance -> AppDestination.Hub
             is AppDestination.Setup -> {
                 activeTab = TopTab.DEVICES
                 AppDestination.Hub
@@ -160,7 +163,8 @@ private fun UsbHubApp(viewModel: UsbHubViewModel) {
         val isEdgeToEdgeWhiteGamepad =
             (curType == PeripheralType.PLAYSTATION && state.playStationSettings.visualSkin == "DualSense الأبيض") ||
                 (curType == PeripheralType.XBOX && state.xboxSettings.visualSkin == "Xbox الأبيض")
-        val showBottomNav = !isWide && destination !is AppDestination.Settings && !isFullScreenGamepad
+        val showChrome = destination !is AppDestination.Settings && destination !is AppDestination.Appearance && !isFullScreenGamepad
+        val showBottomNav = !isWide && showChrome
 
         Scaffold(
             contentWindowInsets = if (isEdgeToEdgeWhiteGamepad) WindowInsets(0, 0, 0, 0) else WindowInsets.safeDrawing,
@@ -188,7 +192,7 @@ private fun UsbHubApp(viewModel: UsbHubViewModel) {
                     .fillMaxSize()
                     .padding(innerPadding),
             ) {
-                if (isWide && destination !is AppDestination.Settings && !isFullScreenGamepad) {
+                if (isWide && showChrome) {
                     NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
                         TopTab.entries.forEach { tab ->
                             NavigationRailItem(
@@ -213,8 +217,16 @@ private fun UsbHubApp(viewModel: UsbHubViewModel) {
                             },
                             onSelectTransport = viewModel::setTransportMode,
                             onRefresh = viewModel::refreshHardware,
-                            onToggleTheme = viewModel::toggleTheme,
+                            onOpenAppearance = { destination = AppDestination.Appearance },
                             onOpenSetup = { navigateToTab(TopTab.SETUP) },
+                        )
+
+                        AppDestination.Appearance -> AppearanceScreen(
+                            appearance = state.appearance,
+                            onSelectPreset = viewModel::setThemePreset,
+                            onUpdateAppearance = viewModel::updateAppearance,
+                            onResetToThemeDefaults = viewModel::resetAppearanceToThemeDefaults,
+                            onBack = { destination = AppDestination.Hub },
                         )
 
                         AppDestination.Setup -> UsbSetupScreen(
