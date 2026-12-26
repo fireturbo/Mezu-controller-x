@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.DeveloperMode
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -174,13 +175,13 @@ fun UsbSetupScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.SystemUpdate,
+                        imageVector = if (hasUnseenUpdate) Icons.Rounded.NotificationsActive else Icons.Rounded.SystemUpdate,
                         contentDescription = null,
-                        tint = if (hasUnseenUpdate) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
+                        tint = if (hasUnseenUpdate) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
                     )
                     Column {
                         Text(
-                            text = if (hasUnseenUpdate) "يتوفر تحديث جديد" else "تحديثات التطبيق",
+                            text = if (hasUnseenUpdate) "يتوفر تحديث جديد الآن!" else "تحديثات التطبيق",
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
@@ -195,7 +196,7 @@ fun UsbSetupScreen(
                     onClick = onOpenUpdates,
                     modifier = Modifier.testTag("setup_open_updates_button"),
                 ) {
-                    Text("التحقق من التحديثات")
+                    Text(if (hasUnseenUpdate) "تحديث الآن" else "التحقق من التحديثات")
                 }
             }
         }
@@ -253,7 +254,7 @@ fun UsbSetupScreen(
                     code = PcReceiverScript.POWERSHELL_BOOTSTRAP_CMD,
                     copyTag = "setup_copy_bootstrap",
                     onCopy = { copyText("أمر التثبيت التلقائي", PcReceiverScript.POWERSHELL_BOOTSTRAP_CMD) },
-                    onShare = { shareText("تثبيت محول USB", PcReceiverScript.POWERSHELL_BOOTSTRAP_CMD) },
+                    onShare = { shareText("تثبيت Mezu Controller X", PcReceiverScript.POWERSHELL_BOOTSTRAP_CMD) },
                 )
             }
         }

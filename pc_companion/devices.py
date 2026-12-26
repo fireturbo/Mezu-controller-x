@@ -1,5 +1,5 @@
 """
-محرك الأجهزة الافتراضية الحقيقي لمحول USB:
+محرك الأجهزة الافتراضية الحقيقي لـ Mezu Controller X:
 - فأرة USB حقيقية (5 أزرار، تمرير عمودي وأفقي، عكس المحاور، سرعة مخصصة)
 - لوحة مفاتيح HID + دعم النص العربي/Unicode عبر الحافظة الذكية مع استعادة المحتوى الأصلي
 - ذراع PlayStation DualShock 4 حقيقية عبر ViGEmBus (جميع الأزرار + L3/R3 + التاتش باد + الاهتزاز الراجع)
@@ -20,6 +20,12 @@ from typing import Callable, List, Optional
 
 from config import AppConfig
 from cursor_rescue import WindowsRawMouseInjector
+from native_mouse import (
+    LinuxUinputMouse,
+    MacCoreGraphicsMouse,
+    describe_native_mouse_backend,
+)
+from virtual_display import VirtualDisplayManager, count_monitors
 
 # Optional OS control dependencies
 try:
@@ -189,6 +195,8 @@ class HidInjector:
         self.on_mouse_buttons = on_mouse_buttons_fn
         self.mouse = MouseController() if HAS_PYNPUT else None
         self.raw_mouse = WindowsRawMouseInjector()
+        self.linux_uinput = LinuxUinputMouse(log_fn)
+        self.mac_cg = MacCoreGraphicsMouse(log_fn)
         self.keyboard = KeyboardController() if HAS_PYNPUT else None
         self.prev_mouse_btns = 0
         self.last_cursor_pos = (500, 400)
@@ -197,11 +205,25 @@ class HidInjector:
         self.monitor_rect = {"left": 0, "top": 0, "width": 1920, "height": 1080}
         self.update_monitor(self.get_cfg().display.monitor_index)
 
+    def _active_native_mouse(self):
+        if self.linux_uinput.available:
+            return self.linux_uinput
+        if self.mac_cg.available:
+            return self.mac_cg
+        if self.raw_mouse.available:
+            return self.raw_mouse
+        return None
+
+    def active_mouse_backend_label(self) -> str:
+        return describe_native_mouse_backend(self.raw_mouse, self.linux_uinput, self.mac_cg)
+
     def get_cursor_pos(self) -> tuple[int, int]:
-        pos = self.raw_mouse.get_cursor_pos()
-        if pos is not None:
-            self.last_cursor_pos = pos
-            return pos
+        for backend in (self.mac_cg, self.raw_mouse):
+            if backend.available:
+                pos = backend.get_cursor_pos()
+                if pos is not None:
+                    self.last_cursor_pos = pos
+                    return pos
         if self.mouse is not None:
             try:
                 p = self.mouse.position
@@ -294,8 +316,11 @@ class HidInjector:
         mcfg = self.get_cfg().mouse
         if not mcfg.enabled or len(payload) < 9:
             return
-        use_raw = bool(getattr(mcfg, "prefer_raw_sendinput_windows", True)) and self.raw_mouse.available
-        if not use_raw and not self.mouse:
+        native = self._active_native_mouse()
+        use_native = native is not None and (
+            native is not self.raw_mouse or bool(getattr(mcfg, "prefer_raw_sendinput_windows", True))
+        )
+        if not use_native and not self.mouse:
             return
         btns, dx, dy, wv, wh = struct.unpack(">Bhhhh", payload[:9])
 
@@ -306,9 +331,9 @@ class HidInjector:
         sdx = int(round(dx * mcfg.sensitivity))
         sdy = int(round(dy * mcfg.sensitivity))
         if sdx != 0 or sdy != 0:
-            moved = self.raw_mouse.move_relative(sdx, sdy) if use_raw else False
+            moved = native.move_relative(sdx, sdy) if use_native else False
             if moved:
-                pos = self.raw_mouse.get_cursor_pos()
+                pos = native.get_cursor_pos()
                 if pos is not None:
                     self.last_cursor_pos = pos
                 else:
@@ -321,7 +346,7 @@ class HidInjector:
             dir_mul = -1.0 if mcfg.natural_scroll else 1.0
             sx_val = int(round(wh * mcfg.scroll_speed))
             sy_val = int(round(-wv * mcfg.scroll_speed * dir_mul))
-            scrolled = self.raw_mouse.scroll(sx_val, sy_val) if use_raw else False
+            scrolled = native.scroll(sx_val, sy_val) if use_native else False
             if not scrolled and self.mouse:
                 self.mouse.scroll(sx_val, sy_val)
 
@@ -339,7 +364,7 @@ class HidInjector:
             was = (self.prev_mouse_btns & mask) != 0
             now = (btns & mask) != 0
             if now != was:
-                sent = self.raw_mouse.press_button(raw_name, now) if use_raw else False
+                sent = native.press_button(raw_name, now) if use_native else False
                 if not sent and self.mouse and button is not None:
                     if now:
                         self.mouse.press(button)
@@ -530,26 +555,76 @@ class HidInjector:
         pad.right_trigger(value=_shape_trigger(r2, pcfg.trigger_sensitivity))
         pad.update()
 
-        if pcfg.touchpad_moves_cursor and len(payload) >= 24 and self.mouse:
+        if pcfg.touchpad_moves_cursor and len(payload) >= 24:
             touch_active, tx, ty = struct.unpack(">BHH", payload[19:24])
             if touch_active:
                 px = int(self.monitor_rect["left"] + (tx / 1920.0) * self.monitor_rect["width"])
                 py = int(self.monitor_rect["top"] + (ty / 942.0) * self.monitor_rect["height"])
-                self.mouse.position = (px, py)
+                native = self._active_native_mouse()
+                moved = native.move_absolute(px, py) if native and hasattr(native, "move_absolute") else False
+                if not moved and self.mouse:
+                    self.mouse.position = (px, py)
+                self.last_cursor_pos = (px, py)
+
+    def _move_pointer_abs(self, x: int, y: int) -> None:
+        native = self._active_native_mouse()
+        moved = native.move_absolute(x, y) if native and hasattr(native, "move_absolute") else False
+        if not moved and self.mouse:
+            self.mouse.position = (x, y)
+        self.last_cursor_pos = (x, y)
+
+    def _click_pointer_btn(self, btn_name: str, down: bool) -> None:
+        native = self._active_native_mouse()
+        sent = native.press_button(btn_name, down) if native else False
+        if not sent and self.mouse and MouseButton is not None:
+            btn_obj = MouseButton.right if btn_name == "right" else MouseButton.left
+            if down:
+                self.mouse.press(btn_obj)
+            else:
+                self.mouse.release(btn_obj)
 
     def handle_display_touch(self, payload: bytes) -> None:
         dcfg = self.get_cfg().display
-        if not dcfg.touch_enabled or not self.mouse or len(payload) < 5:
+        if not dcfg.touch_enabled or len(payload) < 5:
             return
         action, nx, ny = struct.unpack(">BHH", payload[:5])
+        if action == 5:
+            # Vertical two-finger scroll: ny centered at 5000
+            delta = int(round((ny - 5000) / 100.0))
+            if delta != 0:
+                native = self._active_native_mouse()
+                scrolled = native.scroll(0, delta) if native else False
+                if not scrolled and self.mouse:
+                    self.mouse.scroll(0, delta)
+            return
+
         x = int(self.monitor_rect["left"] + (nx / 10000.0) * self.monitor_rect["width"])
         y = int(self.monitor_rect["top"] + (ny / 10000.0) * self.monitor_rect["height"])
-        if action in (0, 2):
-            self.mouse.position = (x, y)
-            if action == 0:
-                self.mouse.press(MouseButton.left)
+        if action == 0:
+            self._move_pointer_abs(x, y)
+            self._click_pointer_btn("left", True)
         elif action == 1:
-            self.mouse.release(MouseButton.left)
+            self._move_pointer_abs(x, y)
+            self._click_pointer_btn("left", False)
+        elif action == 2:
+            self._move_pointer_abs(x, y)
+        elif action == 3:
+            # Right click (long press)
+            self._move_pointer_abs(x, y)
+            self._click_pointer_btn("right", True)
+            self._click_pointer_btn("right", False)
+        elif action == 4:
+            # Double left click
+            self._move_pointer_abs(x, y)
+            for _ in range(2):
+                self._click_pointer_btn("left", True)
+                self._click_pointer_btn("left", False)
+
+    def close(self) -> None:
+        self.unregister_ds4()
+        self.unregister_xbox()
+        self.linux_uinput.close()
+        self.mac_cg.close()
 
 
 class UsbHubPcEngine:
@@ -568,6 +643,7 @@ class UsbHubPcEngine:
         self._active_hid_sock: Optional[socket.socket] = None
         self._sock_lock = threading.Lock()
         self.injector = HidInjector(get_cfg, log_fn, self.send_rumble_feedback, on_mouse_buttons_fn)
+        self.vdisplay = VirtualDisplayManager(log_fn)
         self.running_hid = False
         self.running_display = False
         self.running_vcam = False
@@ -594,6 +670,18 @@ class UsbHubPcEngine:
             return
         self.running_hid = True
         threading.Thread(target=self._hid_loop, daemon=True).start()
+
+    def restart_hid_connection(self) -> None:
+        """Drops any active stale phone socket so the HID loop immediately connects to a newly forwarded phone."""
+        with self._sock_lock:
+            if self._active_hid_sock is not None:
+                try:
+                    self._active_hid_sock.close()
+                except Exception:
+                    pass
+                self._active_hid_sock = None
+        if not self.running_hid:
+            self.start_hid()
 
     def stop_hid(self) -> None:
         self.running_hid = False
@@ -642,7 +730,21 @@ class UsbHubPcEngine:
                             dcfg.height = max(360, min(1440, h))
                             dcfg.fps = max(10, min(60, fps))
                             dcfg.quality = max(30, min(95, q))
-                            self.log(f"[DISPLAY] استلام إعدادات البث من الهاتف: {dcfg.width}x{dcfg.height} @ {dcfg.fps}fps")
+                            if len(payload) >= 7:
+                                mon_mode = payload[6]
+                                if mon_mode == 0:
+                                    dcfg.monitor_index = 1
+                                    self.injector.update_monitor(1)
+                                elif mon_mode == 1:
+                                    ok, msg = self.vdisplay.try_enable_secondary_display(dcfg.width, dcfg.height, dcfg.fps)
+                                    self.log(f"[DISPLAY] {msg}")
+                                    if ok and count_monitors() >= 2:
+                                        dcfg.monitor_index = 2
+                                        self.injector.update_monitor(2)
+                                elif mon_mode >= 2:
+                                    dcfg.monitor_index = mon_mode
+                                    self.injector.update_monitor(mon_mode)
+                            self.log(f"[DISPLAY] استلام إعدادات البث من الهاتف: {dcfg.width}x{dcfg.height} @ {dcfg.fps}fps (شاشة {dcfg.monitor_index})")
             except Exception as exc:
                 self.on_status("HID", "بانتظار الهاتف")
                 with self._sock_lock:
@@ -677,6 +779,7 @@ class UsbHubPcEngine:
                             dcfg = self.get_cfg().display
                             mon_idx = dcfg.monitor_index if dcfg.monitor_index < len(sct.monitors) else (1 if len(sct.monitors) > 1 else 0)
                             mon = sct.monitors[mon_idx]
+                            self.injector.monitor_rect = dict(mon)
                             raw = sct.grab(mon)
                             img = Image.frombytes("RGB", raw.size, raw.bgra, "raw", "BGRX")
                             img.thumbnail((dcfg.width, dcfg.height), Image.BILINEAR)
@@ -743,5 +846,5 @@ class UsbHubPcEngine:
         self.stop_hid()
         self.stop_display_stream()
         self.stop_virtual_webcam()
-        self.injector.unregister_ds4()
-        self.injector.unregister_xbox()
+        self.vdisplay.cleanup()
+        self.injector.close()

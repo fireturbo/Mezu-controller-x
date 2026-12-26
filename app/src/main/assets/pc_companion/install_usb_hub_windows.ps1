@@ -1,5 +1,5 @@
 <#
-  محول USB — مثبّت الكمبيوتر التلقائي الشامل لنظام Windows
+  Mezu Controller X — مثبّت الكمبيوتر التلقائي الشامل لنظام Windows
   يثبّت Python وADB وتعريف ViGEmBus ومكتبات التحكم وبث الشاشة والكاميرا الافتراضية،
   ينسخ جميع ملفات البرنامج إلى %LOCALAPPDATA%\USBHubControl،
   ينشئ اختصاراً على سطح المكتب وفي قائمة ابدأ، ثم يشغّل البرنامج مباشرةً.
@@ -8,7 +8,7 @@ $ErrorActionPreference = "Continue"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 Write-Host "=====================================================" -ForegroundColor Cyan
-Write-Host "   محول USB — التثبيت التلقائي للبرنامج والتعريفات" -ForegroundColor Cyan
+Write-Host "   Mezu Controller X — التثبيت التلقائي للبرنامج والتعريفات" -ForegroundColor Cyan
 Write-Host "=====================================================" -ForegroundColor Cyan
 
 $InstallDir = Join-Path $env:LOCALAPPDATA "USBHubControl"
@@ -64,10 +64,19 @@ Write-Host "[3/4] نسخ ملفات البرنامج إلى $InstallDir..." -For
 $FilesToCopy = @(
     "usb_hub_pc.py",
     "config.py",
+    "cursor_rescue.py",
+    "native_mouse.py",
+    "background_helper.py",
+    "driver_bootstrapper.py",
     "driver_manager.py",
+    "pc_updater.py",
+    "virtual_display.py",
     "adb_watcher.py",
     "devices.py",
     "requirements.txt",
+    "app_icon.ico",
+    "app_icon.png",
+    "app_icon_512.png",
     "start_usb_hub.bat",
     "UNINSTALL_WINDOWS.bat",
     "README_AR.md"
@@ -93,17 +102,21 @@ if (Get-Command python -ErrorAction SilentlyContinue) {
 try {
     $WshShell = New-Object -ComObject WScript.Shell
     $Desktop = [Environment]::GetFolderPath("Desktop")
-    $StartMenu = Join-Path ([Environment]::GetFolderPath("Programs")) "USB Hub Control"
+    $StartMenu = Join-Path ([Environment]::GetFolderPath("Programs")) "Mezu Controller X"
     New-Item -ItemType Directory -Force -Path $StartMenu | Out-Null
 
     foreach ($ShortcutPath in @(
-        (Join-Path $Desktop "USB Hub Control.lnk"),
-        (Join-Path $StartMenu "USB Hub Control.lnk")
+        (Join-Path $Desktop "Mezu Controller X.lnk"),
+        (Join-Path $StartMenu "Mezu Controller X.lnk")
     )) {
         $Shortcut = $WshShell.CreateShortcut($ShortcutPath)
         $Shortcut.TargetPath = Join-Path $InstallDir "start_usb_hub.bat"
         $Shortcut.WorkingDirectory = $InstallDir
-        $Shortcut.Description = "محول USB — مركز التحكم وبث الشاشة والأذرع"
+        $Shortcut.Description = "Mezu Controller X — مركز التحكم وبث الشاشة والأذرع"
+        $IconPath = Join-Path $InstallDir "app_icon.ico"
+        if (Test-Path $IconPath) {
+            $Shortcut.IconLocation = "$IconPath,0"
+        }
         $Shortcut.Save()
     }
     Write-Host "[✓] تم إنشاء الاختصار على سطح المكتب وقائمة ابدأ." -ForegroundColor Cyan
@@ -113,7 +126,7 @@ try {
 
 Write-Host ""
 Write-Host "اكتمل التثبيت بنجاح داخل: $InstallDir" -ForegroundColor Green
-Write-Host "جاري تشغيل محول USB الآن..." -ForegroundColor Cyan
+Write-Host "جاري تشغيل Mezu Controller X الآن..." -ForegroundColor Cyan
 $MainPy = Join-Path $InstallDir "usb_hub_pc.py"
 if ((Test-Path $MainPy) -and (Get-Command python -ErrorAction SilentlyContinue)) {
     Start-Process -FilePath "python" -ArgumentList "`"$MainPy`"" -WorkingDirectory $InstallDir

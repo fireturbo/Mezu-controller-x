@@ -25,6 +25,7 @@ enum class AppThemePreset(
     val textPrimary: Color,
     val textSecondary: Color,
     val error: Color,
+    val isGlass: Boolean = false,
 ) {
     LIGHT_MINIMAL(
         id = "light_minimal",
@@ -125,6 +126,27 @@ enum class AppThemePreset(
         textPrimary = Color(0xFFF5EDE9),
         textSecondary = Color(0xFFB8A39D),
         error = Color(0xFFD47474),
+    ),
+    LIQUID_GLASS(
+        id = "liquid_glass",
+        labelAr = "زجاج ضبابي",
+        subtitleAr = "Frosted Glass",
+        isDark = true,
+        background = Color(0xFF060A12),
+        surface = Color(0xFF101828),
+        surfaceAlt = Color(0xFF162033),
+        surfaceHigh = Color(0xFF1F2D46),
+        outline = Color(0xFF3A4E6E),
+        outlineVariant = Color(0xFF23324B),
+        primary = Color(0xFF38BDF8),
+        onPrimary = Color(0xFF041A26),
+        secondary = Color(0xFF34D399),
+        onSecondary = Color(0xFF042217),
+        tertiary = Color(0xFFA78BFA),
+        textPrimary = Color(0xFFF3F6FB),
+        textSecondary = Color(0xFF9FB0C7),
+        error = Color(0xFFF47285),
+        isGlass = true,
     );
 
     companion object {
@@ -185,6 +207,7 @@ data class DesignTokens(
     val spacingUnitDp: Float = 14f,
     val shadowElevationDp: Float = 2f,
     val borderWidthDp: Float = 1f,
+    val isGlass: Boolean = false,
 )
 
 val LocalDesignTokens = staticCompositionLocalOf { DesignTokens() }

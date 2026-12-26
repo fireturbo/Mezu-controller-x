@@ -145,14 +145,15 @@ object HidProtocol {
 
     fun encodeHeartbeat(): ByteArray = wrap(PKT_HEARTBEAT, byteArrayOf(1))
 
-    /** Sends requested resolution, FPS, and JPEG quality to the PC screen streamer over USB. */
-    fun encodeDisplayConfig(width: Int, height: Int, fps: Int, quality: Int): ByteArray {
-        val out = ByteArrayOutputStream(6)
+    /** Sends requested resolution, FPS, JPEG quality, and monitor mode (0=mirror, 1=extended) to PC over USB. */
+    fun encodeDisplayConfig(width: Int, height: Int, fps: Int, quality: Int, monitorMode: Int = 0): ByteArray {
+        val out = ByteArrayOutputStream(7)
         DataOutputStream(out).use { d ->
             d.writeShort(width.coerceIn(480, 2560))
             d.writeShort(height.coerceIn(360, 1440))
             d.writeByte(fps.coerceIn(10, 60))
             d.writeByte(quality.coerceIn(30, 95))
+            d.writeByte(monitorMode.coerceIn(0, 9))
         }
         return wrap(PKT_DISPLAY_CONFIG, out.toByteArray())
     }

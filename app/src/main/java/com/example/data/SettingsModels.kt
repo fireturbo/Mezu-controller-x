@@ -213,6 +213,9 @@ data class DisplaySettings(
     val forwardAudio: Boolean = false,
     val port: Int = 28902,
     val showTelemetryOverlay: Boolean = true,
+    val orientation: String = "تلقائي", // "طولي" | "عرضي" | "تلقائي"
+    val displayMode: String = "انعكاس", // "انعكاس" | "إضافية"
+    val fillScreen: Boolean = false,
 ) : PeripheralSettings {
     override fun toJson(): String = JSONObject().apply {
         put("resolution", resolution)
@@ -224,6 +227,9 @@ data class DisplaySettings(
         put("forwardAudio", forwardAudio)
         put("port", port)
         put("showTelemetryOverlay", showTelemetryOverlay)
+        put("orientation", orientation)
+        put("displayMode", displayMode)
+        put("fillScreen", fillScreen)
     }.toString()
 
     override fun summaryBadge(): String = "$resolution • ${targetFps}fps"
@@ -241,6 +247,9 @@ data class DisplaySettings(
                 forwardAudio = j.optBoolean("forwardAudio", false),
                 port = j.optInt("port", 28902).coerceIn(1024, 65535),
                 showTelemetryOverlay = j.optBoolean("showTelemetryOverlay", true),
+                orientation = j.optString("orientation", "تلقائي"),
+                displayMode = j.optString("displayMode", "انعكاس"),
+                fillScreen = j.optBoolean("fillScreen", false),
             )
         }.getOrDefault(DisplaySettings())
     }

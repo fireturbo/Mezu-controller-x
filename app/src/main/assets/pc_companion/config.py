@@ -1,5 +1,5 @@
 """
-إعدادات محول USB للكمبيوتر — حفظ وتحميل إعدادات كل جهاز في ملف JSON محلي.
+إعدادات Mezu Controller X للكمبيوتر — حفظ وتحميل إعدادات كل جهاز في ملف JSON محلي.
 """
 
 from __future__ import annotations
@@ -27,8 +27,17 @@ CONFIG_FILE = get_app_data_dir() / "settings.json"
 @dataclass
 class GeneralSettings:
     auto_detect_phone: bool = True
+    connect_any_installed_phone: bool = True
     auto_launch_phone_app: bool = True
     auto_connect_on_detect: bool = True
+    run_in_background: bool = True
+    start_minimized: bool = False
+    auto_bootstrap_drivers: bool = True
+    auto_check_updates: bool = True
+    auto_install_updates: bool = True
+    update_owner: str = "fireturbo"
+    update_repo: str = "Mezu-controller-x"
+    last_notified_update: str = ""
     auto_start_display: bool = False
     auto_start_vcam: bool = False
     preferred_serial: str = ""
@@ -45,7 +54,7 @@ class MouseSettings:
     invert_x: bool = False
     invert_y: bool = False
     swap_buttons: bool = False
-    cursor_mode: str = "auto"  # "auto" | "always" | "off"
+    cursor_mode: str = "native_only"  # "native_only" | "auto" | "always" | "off"
     enable_mouse_keys_keepalive: bool = True
     overlay_size: float = 1.15
     overlay_color: str = "#00D4FF"

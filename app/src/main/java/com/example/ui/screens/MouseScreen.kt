@@ -29,10 +29,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,6 +55,8 @@ import com.example.usb.GyroMotionEngine
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+private const val GYRO_OWNER_MOUSE = "mouse_screen"
+
 @Composable
 fun MouseScreen(
     settings: MouseSettings,
@@ -63,35 +66,55 @@ fun MouseScreen(
     onSendMouse: (buttons: Int, dx: Int, dy: Int, wheelV: Int, wheelH: Int) -> Unit,
     onBack: () -> Unit,
     onOpenSettings: () -> Unit,
+    onGyroChanged: ((Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val haptic = LocalHapticFeedback.current
     val accent = PeripheralType.MOUSE.accent
-    var airMouseActive by remember(settings.gyroAirMouse) { mutableStateOf(settings.gyroAirMouse) }
+    var airMouseActive by remember { mutableStateOf(settings.gyroAirMouse) }
     var touchPos by remember { mutableStateOf<Offset?>(null) }
     var dragLock by remember { mutableStateOf(false) }
+
+    LaunchedEffect(settings.gyroAirMouse) {
+        airMouseActive = settings.gyroAirMouse
+        if (!settings.gyroAirMouse) {
+            gyroEngine.stop(GYRO_OWNER_MOUSE)
+        }
+    }
 
     val leftBit = if (settings.leftHandedSwap) 0x02 else 0x01
     val rightBit = if (settings.leftHandedSwap) 0x01 else 0x02
 
-    DisposableEffect(airMouseActive, settings.gyroSensitivity) {
+    val currentSettings by rememberUpdatedState(settings)
+    val currentDragLock by rememberUpdatedState(dragLock)
+    val currentLeftBit by rememberUpdatedState(leftBit)
+    val currentSendMouse by rememberUpdatedState(onSendMouse)
+
+    DisposableEffect(airMouseActive, gyroEngine) {
         if (airMouseActive && gyroEngine.isAvailable) {
-            gyroEngine.setCallback { gx, _, gz ->
-                val scale = settings.gyroSensitivity * (settings.dpi / 1200f) * 8f
+            gyroEngine.start(GYRO_OWNER_MOUSE) { gx, _, gz ->
+                val s = currentSettings
+                val scale = s.gyroSensitivity * (s.dpi / 1200f) * 8f
                 val dx = (-gz * scale).roundToInt()
                 val dy = (-gx * scale).roundToInt()
                 if (abs(dx) > 0 || abs(dy) > 0) {
-                    onSendMouse(if (dragLock) leftBit else 0, dx, dy, 0, 0)
+                    currentSendMouse(if (currentDragLock) currentLeftBit else 0, dx, dy, 0, 0)
                 }
             }
-            gyroEngine.start()
+        } else {
+            gyroEngine.stop(GYRO_OWNER_MOUSE)
         }
         onDispose {
-            if (airMouseActive) {
-                gyroEngine.setCallback(null)
-                gyroEngine.stop()
-            }
+            gyroEngine.stop(GYRO_OWNER_MOUSE)
         }
+    }
+
+    fun setAirMouse(enabled: Boolean) {
+        airMouseActive = enabled
+        if (!enabled) {
+            gyroEngine.stop(GYRO_OWNER_MOUSE)
+        }
+        onGyroChanged?.invoke(enabled)
     }
 
     fun pulseClick(btn: Int) {
@@ -105,8 +128,14 @@ fun MouseScreen(
             title = "فأرة USB / لوحة اللمس",
             accent = accent,
             connectionState = connectionState,
-            onBack = onBack,
-            onOpenSettings = onOpenSettings,
+            onBack = {
+                gyroEngine.stop(GYRO_OWNER_MOUSE)
+                onBack()
+            },
+            onOpenSettings = {
+                gyroEngine.stop(GYRO_OWNER_MOUSE)
+                onOpenSettings()
+            },
         )
 
         Column(
@@ -123,7 +152,7 @@ fun MouseScreen(
             ) {
                 FilterChip(
                     selected = airMouseActive,
-                    onClick = { airMouseActive = !airMouseActive },
+                    onClick = { setAirMouse(!airMouseActive) },
                     label = { Text(if (gyroEngine.isAvailable) "فأرة هوائية (Gyro)" else "لا يوجد جيروسكوب") },
                     leadingIcon = {
                         Icon(Icons.Rounded.ScreenRotation, contentDescription = null, modifier = Modifier.size(18.dp))

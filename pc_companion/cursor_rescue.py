@@ -69,6 +69,13 @@ if IS_WINDOWS:
     MOUSEEVENTF_XUP = 0x0100
     MOUSEEVENTF_WHEEL = 0x0800
     MOUSEEVENTF_HWHEEL = 0x1000
+    MOUSEEVENTF_VIRTUALDESK = 0x4000
+    MOUSEEVENTF_ABSOLUTE = 0x8000
+    SM_XVIRTUALSCREEN = 76
+    SM_YVIRTUALSCREEN = 77
+    SM_CXVIRTUALSCREEN = 78
+    SM_CYVIRTUALSCREEN = 79
+    CURSOR_SHOWING = 0x00000001
     XBUTTON1 = 0x0001
     XBUTTON2 = 0x0002
     WHEEL_DELTA = 120
@@ -92,6 +99,14 @@ if IS_WINDOWS:
 
     class POINT(ctypes.Structure):
         _fields_ = [("x", wintypes.LONG), ("y", wintypes.LONG)]
+
+    class CURSORINFO(ctypes.Structure):
+        _fields_ = [
+            ("cbSize", wintypes.DWORD),
+            ("flags", wintypes.DWORD),
+            ("hCursor", wintypes.HANDLE),
+            ("ptScreenPos", POINT),
+        ]
 
     class MOUSEINPUT(ctypes.Structure):
         _fields_ = [
@@ -167,6 +182,36 @@ class WindowsRawMouseInjector:
         if dx == 0 and dy == 0:
             return True
         return self._send(dx=dx, dy=dy, flags=MOUSEEVENTF_MOVE)
+
+    def move_absolute(self, x: int, y: int) -> bool:
+        if not self.available or self._user32 is None:
+            return False
+        try:
+            vx = self._user32.GetSystemMetrics(SM_XVIRTUALSCREEN)
+            vy = self._user32.GetSystemMetrics(SM_YVIRTUALSCREEN)
+            vw = max(1, self._user32.GetSystemMetrics(SM_CXVIRTUALSCREEN) - 1)
+            vh = max(1, self._user32.GetSystemMetrics(SM_CYVIRTUALSCREEN) - 1)
+            ax = int(max(0, min(65535, round(((x - vx) * 65535.0) / vw))))
+            ay = int(max(0, min(65535, round(((y - vy) * 65535.0) / vh))))
+            return self._send(
+                dx=ax,
+                dy=ay,
+                flags=MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
+            )
+        except Exception:
+            return False
+
+    def is_real_cursor_visible(self) -> Optional[bool]:
+        if not self.available or self._user32 is None:
+            return None
+        try:
+            ci = CURSORINFO()
+            ci.cbSize = ctypes.sizeof(CURSORINFO)
+            if self._user32.GetCursorInfo(ctypes.byref(ci)):
+                return bool(ci.flags & CURSOR_SHOWING)
+        except Exception:
+            pass
+        return None
 
     def scroll(self, horizontal: int, vertical: int) -> bool:
         ok = True
@@ -287,6 +332,17 @@ class OsCursorKeepAlive:
 
     def enable(self) -> bool:
         if self.active:
+            if IS_WINDOWS:
+                try:
+                    user32 = ctypes.windll.user32
+                    mk = MOUSEKEYS()
+                    mk.cbSize = ctypes.sizeof(MOUSEKEYS)
+                    if user32.SystemParametersInfoW(SPI_GETMOUSEKEYS, mk.cbSize, ctypes.byref(mk), 0):
+                        if (mk.dwFlags & MKF_MOUSEKEYSON) == 0:
+                            mk.dwFlags |= (MKF_MOUSEKEYSON | MKF_AVAILABLE)
+                            user32.SystemParametersInfoW(SPI_SETMOUSEKEYS, mk.cbSize, ctypes.byref(mk), 0)
+                except Exception:
+                    pass
             return True
 
         if IS_WINDOWS:
@@ -689,26 +745,45 @@ class CursorRescueCoordinator:
             self.evaluate_state(physical_label=label)
             self._stop_evt.wait(2.5)
 
-    def _should_rescue(self) -> bool:
+    def _should_show_overlay(self) -> bool:
         mcfg = self.get_mouse_cfg()
         if not bool(getattr(mcfg, "enabled", True)):
             return False
-        mode = str(getattr(mcfg, "cursor_mode", "auto"))
-        if mode == "always":
-            return not self._manual_hidden
-        if mode == "off":
-            return self._manual_force_show
-        # "auto": activate whenever physical mouse is absent (or user forced it on)
+        mode = str(getattr(mcfg, "cursor_mode", "native_only"))
         if self._manual_force_show:
             return True
         if self._manual_hidden:
             return False
+        if mode == "native_only" or mode == "off":
+            return False
+        if mode == "always":
+            return True
+        # "auto": fallback arrow only if no physical mouse is present
         return self._physical_mouse_present is False
+
+    def _should_enable_os_keepalive(self) -> bool:
+        mcfg = self.get_mouse_cfg()
+        if not bool(getattr(mcfg, "enabled", True)):
+            return False
+        if not bool(getattr(mcfg, "enable_mouse_keys_keepalive", True)):
+            return False
+        mode = str(getattr(mcfg, "cursor_mode", "native_only"))
+        if mode == "off":
+            return False
+        # On Linux, if a real /dev/uinput USB mouse exists, the kernel already exposes the OS pointer!
+        if IS_LINUX and os.path.exists("/dev/uinput") and os.access("/dev/uinput", os.W_OK):
+            return False
+        # On macOS, CoreGraphics already drives the genuine OS pointer.
+        if IS_MACOS:
+            return True
+        # On Windows, keep Mouse Keys active when no physical mouse is detected (or in native_only/auto/always)
+        return self._physical_mouse_present is False or mode == "always"
 
     def evaluate_state(self, physical_label: Optional[str] = None) -> None:
         mcfg = self.get_mouse_cfg()
-        want_rescue = self._should_rescue()
-        want_mk = want_rescue and bool(getattr(mcfg, "enable_mouse_keys_keepalive", True))
+        mode = str(getattr(mcfg, "cursor_mode", "native_only"))
+        want_overlay = self._should_show_overlay()
+        want_mk = self._should_enable_os_keepalive()
 
         if want_mk:
             self.keep_alive.enable()
@@ -719,7 +794,7 @@ class CursorRescueCoordinator:
             def apply_ui():
                 if self.overlay is None:
                     return
-                if want_rescue:
+                if want_overlay:
                     self.overlay.show()
                     self.overlay.refresh_style()
                 else:
@@ -731,13 +806,18 @@ class CursorRescueCoordinator:
 
         if physical_label is None:
             _, physical_label = detect_physical_mouse()
-        rescue_label = (
-            "الإنقاذ: نشط (السهم محمي ✓)"
-            if want_rescue
-            else "الإنقاذ: جاهز تلقائياً"
-            if str(getattr(mcfg, "cursor_mode", "auto")) == "auto"
-            else "الإنقاذ: متوقف"
-        )
+        if mode == "native_only" and not want_overlay:
+            rescue_label = (
+                "المؤشر: حقيقي بالنظام (Mouse Keys نشط ✓)"
+                if want_mk
+                else "المؤشر: مؤشر النظام الحقيقي ✓"
+            )
+        elif want_overlay:
+            rescue_label = "الإنقاذ: السهم الاحتياطي نشط ✓"
+        elif mode == "auto":
+            rescue_label = "الإنقاذ: جاهز تلقائياً"
+        else:
+            rescue_label = "الإنقاذ: متوقف"
         pair = (physical_label, rescue_label)
         if pair != self._last_status_pair:
             self._last_status_pair = pair

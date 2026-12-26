@@ -73,13 +73,13 @@ object UpdateNotificationHelper {
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_update)
-            .setContentTitle("تحديث جديد متاح ($versionLabel)")
+            .setContentTitle("تحديث جديد لـ Mezu Controller X ($versionLabel)")
             .setContentText(cleanNotes)
             .setStyle(
                 NotificationCompat.BigTextStyle()
                     .bigText(
                         changelog?.trim()?.take(400)?.takeIf { it.isNotEmpty() }
-                            ?: "تتوفر نسخة أحدث من محول USB. اضغط للمراجعة والتنزيل."
+                            ?: "تتوفر نسخة أحدث من Mezu Controller X. اضغط للمراجعة والتنزيل."
                     )
             )
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)

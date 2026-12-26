@@ -1,5 +1,5 @@
 {
-  "name": "محول USB",
+  "name": "Mezu Controller X",
   "description": "تحويل الهاتف عبر كابل USB إلى ماوس أو لوحة مفاتيح أو ذراع بلايستيشن أو Xbox أو شاشة خارجية أو كاميرا ويب أو كابل إيثرنت مع إعدادات مستقلة لكل جهاز.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

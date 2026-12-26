@@ -34,6 +34,7 @@ class AppUpdateManager(
     private var updater: AppUpdater? = null
     private var collectorJob: Job? = null
     private var activeUpdaterKey: String = ""
+    private var pendingInstallPath: String? = null
 
     init {
         UpdateNotificationHelper.ensureChannel(context)
@@ -98,6 +99,12 @@ class AppUpdateManager(
         return next
     }
 
+    fun setAutoInstallEnabled(enabled: Boolean): UpdateConfig {
+        val next = store.setAutoInstallEnabled(enabled)
+        _config.value = next
+        return next
+    }
+
     fun setIncludePreReleases(include: Boolean): UpdateConfig {
         val next = store.setIncludePreReleases(include)
         _config.value = next
@@ -146,14 +153,14 @@ class AppUpdateManager(
                             }
                         }
                         if (manual) {
-                            onMessage("يتوفر إصدار جديد: $versionTag")
+                            onMessage("يتوفر تحديث جديد لـ Mezu Controller X: $versionTag")
                         }
                     }
 
                     UpdateState.UpToDate -> {
                         _hasUnseenUpdate.value = false
                         if (manual) {
-                            onMessage("التطبيق محدّث إلى آخر إصدار")
+                            onMessage("تطبيق Mezu Controller X محدّث إلى آخر إصدار (v${com.example.BuildConfig.VERSION_NAME})")
                         }
                     }
 
@@ -183,8 +190,16 @@ class AppUpdateManager(
         scope.launch(Dispatchers.IO) {
             try {
                 activeUpdater.downloadUpdate()
-                if (activeUpdater.state.value is UpdateState.ReadyToInstall) {
-                    onMessage("اكتمل تنزيل التحديث — جاهز للتثبيت")
+                val ready = activeUpdater.state.value as? UpdateState.ReadyToInstall
+                if (ready != null) {
+                    if (_config.value.autoInstallEnabled) {
+                        onMessage("اكتمل تنزيل التحديث — جاري فتح مثبّت النظام تلقائياً...")
+                        kotlinx.coroutines.withContext(Dispatchers.Main) {
+                            installUpdate(ready.filePath, onMessage)
+                        }
+                    } else {
+                        onMessage("اكتمل تنزيل التحديث — جاهز للتثبيت")
+                    }
                 }
             } catch (e: Exception) {
                 val msg = e.localizedMessage?.takeIf { it.isNotBlank() } ?: "فشل تنزيل ملف التحديث"
@@ -194,9 +209,19 @@ class AppUpdateManager(
         }
     }
 
+    fun retryPendingInstallIfAllowed(onMessage: (String) -> Unit = {}) {
+        val path = pendingInstallPath ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+            return
+        }
+        pendingInstallPath = null
+        installUpdate(path, onMessage)
+    }
+
     fun installUpdate(filePath: String, onMessage: (String) -> Unit = {}) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
-            onMessage("اسمح بتثبيت التطبيقات من هذا المصدر ثم أعد الضغط على التثبيت")
+            pendingInstallPath = filePath
+            onMessage("اسمح بتثبيت التطبيقات من هذا المصدر ثم ارجع وسيبدأ التثبيت تلقائياً")
             val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
                 data = Uri.parse("package:${context.packageName}")
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -204,6 +229,7 @@ class AppUpdateManager(
             runCatching { context.startActivity(intent) }
             return
         }
+        pendingInstallPath = null
         val activeUpdater = updater ?: return
         runCatching {
             activeUpdater.installUpdate(filePath)

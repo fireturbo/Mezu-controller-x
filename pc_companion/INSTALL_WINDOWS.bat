@@ -1,6 +1,6 @@
 @echo off
 chcp 65001 >nul
-title تثبيت محول USB والتعريفات
+title تثبيت Mezu Controller X والتعريفات
 net session >nul 2>&1
 if %errorlevel% neq 0 (
     echo جاري طلب صلاحية المسؤول لتثبيت تعريف ViGEmBus...

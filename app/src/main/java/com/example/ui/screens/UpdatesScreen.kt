@@ -4,11 +4,13 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +31,8 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
@@ -87,6 +91,8 @@ fun UpdatesScreen(
     onInstallUpdate: (String) -> Unit,
     onSaveRepository: (owner: String, repo: String, includePreReleases: Boolean) -> Unit,
     onToggleAutoCheck: (Boolean) -> Unit,
+    onToggleAutoInstall: (Boolean) -> Unit,
+    onResumePendingInstall: () -> Unit,
     onTogglePreReleases: (Boolean) -> Unit,
     onOpenNotificationSettings: () -> Unit,
     onMarkViewed: () -> Unit,
@@ -103,6 +109,7 @@ fun UpdatesScreen(
 
     var ownerInput by remember(config.githubOwner) { mutableStateOf(config.githubOwner) }
     var repoInput by remember(config.githubRepo) { mutableStateOf(config.githubRepo) }
+    var showRepoEditor by remember(config.isConfigured) { mutableStateOf(!config.isConfigured) }
     var notificationsAllowed by remember {
         mutableStateOf(UpdateNotificationHelper.hasNotificationPermission(context))
     }
@@ -124,6 +131,7 @@ fun UpdatesScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 notificationsAllowed = UpdateNotificationHelper.hasNotificationPermission(context)
+                onResumePendingInstall()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -184,7 +192,7 @@ fun UpdatesScreen(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = "عبر kmp-app-updater و GitHub Releases",
+                        text = "نسخ Release الموقّعة عبر GitHub Releases",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -382,7 +390,7 @@ fun UpdatesScreen(
                                             modifier = Modifier.size(18.dp),
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text("تنزيل التحديث")
+                                        Text(if (config.autoInstallEnabled) "تنزيل وتثبيت تلقائي" else "تنزيل التحديث")
                                     }
                                     OutlinedButton(
                                         onClick = onCheckForUpdates,
@@ -596,6 +604,33 @@ fun UpdatesScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
+                                    text = "تثبيت التحديث تلقائياً بعد التنزيل",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = "يفتح مثبّت النظام تلقائياً فور انتهاء التنزيل (يطلب أندرويد نقرة تأكيد واحدة للأمان)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Switch(
+                                checked = config.autoInstallEnabled,
+                                onCheckedChange = onToggleAutoInstall,
+                                modifier = Modifier.testTag("updates_autoinstall_switch"),
+                            )
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
                                     text = "تضمين الإصدارات التجريبية",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurface,
@@ -617,7 +652,7 @@ fun UpdatesScreen(
                 }
             }
 
-            // GitHub Releases Source Card
+            // GitHub Releases Source Card (collapsible once connected)
             item {
                 Surface(
                     shape = cardShape,
@@ -631,79 +666,108 @@ fun UpdatesScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { showRepoEditor = !showRepoEditor }
+                                .padding(vertical = 4.dp)
+                                .testTag("updates_toggle_repo_editor"),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                text = "مصدر التحديثات (GitHub)",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            if (config.isConfigured) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(8.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.secondary),
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (config.isConfigured) MaterialTheme.colorScheme.secondary
+                                                else MaterialTheme.colorScheme.onSurfaceVariant
+                                            ),
+                                    )
+                                    Text(
+                                        text = "إعدادات المستودع",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                                Text(
+                                    text = if (config.isConfigured) config.repositorySlug else "غير مربوط بعد — أضف اسم المستودع",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                        }
-                        Text(
-                            text = "اربط التطبيق بمستودع GitHub الذي ينشر ملف APK داخل Releases (عند رفع وسم v* عبر GitHub Actions).",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-
-                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedTextField(
-                                    value = ownerInput,
-                                    onValueChange = { ownerInput = it },
-                                    label = { Text("Owner (username / org)") },
-                                    singleLine = true,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("updates_owner_input"),
-                                )
-                                OutlinedTextField(
-                                    value = repoInput,
-                                    onValueChange = { repoInput = it },
-                                    label = { Text("Repository name") },
-                                    singleLine = true,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("updates_repo_input"),
-                                )
-                            }
-                        }
-
-                        val canSave = ownerInput.isNotBlank() && repoInput.isNotBlank()
-                        OutlinedButton(
-                            onClick = {
-                                onSaveRepository(
-                                    ownerInput,
-                                    repoInput,
-                                    config.includePreReleases,
-                                )
-                            },
-                            enabled = canSave,
-                            shape = RoundedCornerShape((tokens.cornerRadiusDp * 0.72f).coerceIn(4f, 16f).dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("updates_save_repo_button"),
-                        ) {
                             Icon(
-                                imageVector = Icons.Rounded.Save,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
+                                imageVector = if (showRepoEditor) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                contentDescription = if (showRepoEditor) "إخفاء الإعدادات" else "تعديل المستودع",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "حفظ المستودع",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                            )
+                        }
+
+                        AnimatedVisibility(visible = showRepoEditor) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(
+                                    text = "يقبل التطبيق ملفات Release APK الموقّعة فقط من مستودع GitHub العام (تُنشر تلقائياً عند رفع وسم v*).",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedTextField(
+                                            value = ownerInput,
+                                            onValueChange = { ownerInput = it },
+                                            label = { Text("Owner (username / org)") },
+                                            singleLine = true,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("updates_owner_input"),
+                                        )
+                                        OutlinedTextField(
+                                            value = repoInput,
+                                            onValueChange = { repoInput = it },
+                                            label = { Text("Repository name") },
+                                            singleLine = true,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("updates_repo_input"),
+                                        )
+                                    }
+                                }
+
+                                val canSave = ownerInput.isNotBlank() && repoInput.isNotBlank()
+                                OutlinedButton(
+                                    onClick = {
+                                        onSaveRepository(
+                                            ownerInput,
+                                            repoInput,
+                                            config.includePreReleases,
+                                        )
+                                        showRepoEditor = false
+                                    },
+                                    enabled = canSave,
+                                    shape = RoundedCornerShape((tokens.cornerRadiusDp * 0.72f).coerceIn(4f, 16f).dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("updates_save_repo_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Save,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "حفظ المستودع",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    )
+                                }
+                            }
                         }
                     }
                 }

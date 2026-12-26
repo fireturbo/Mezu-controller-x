@@ -124,6 +124,7 @@ fun UsbHubTheme(
         appearance.spacingUnitDp,
         appearance.shadowElevationDp,
         appearance.borderWidthDp,
+        appearance.preset.isGlass,
     ) {
         DesignTokens(
             cornerRadiusDp = appearance.cornerRadiusDp,
@@ -131,6 +132,7 @@ fun UsbHubTheme(
             spacingUnitDp = appearance.spacingUnitDp,
             shadowElevationDp = appearance.shadowElevationDp,
             borderWidthDp = appearance.borderWidthDp,
+            isGlass = appearance.preset.isGlass,
         )
     }
 

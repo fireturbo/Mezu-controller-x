@@ -89,12 +89,23 @@ def is_phone_app_installed(serial: str, package_name: str) -> bool:
     adb = get_adb_executable()
     try:
         res = subprocess.run(
+            [adb, "-s", serial, "shell", "pm", "path", package_name],
+            capture_output=True,
+            text=True,
+            timeout=8,
+        )
+        if "package:" in (res.stdout or ""):
+            return True
+    except Exception:
+        pass
+    try:
+        res2 = subprocess.run(
             [adb, "-s", serial, "shell", "pm", "list", "packages", package_name],
             capture_output=True,
             text=True,
             timeout=8,
         )
-        return f"package:{package_name}" in res.stdout
+        return f"package:{package_name}" in (res2.stdout or "")
     except Exception:
         return False
 
@@ -105,7 +116,7 @@ def request_launch_phone_app(
     activity_name: str,
     log_fn: Callable[[str], None],
 ) -> bool:
-    """Requests the phone to open the USB Hub Control app and bring it to foreground."""
+    """Requests the phone to open the Mezu Controller X app and bring it to foreground."""
     adb = get_adb_executable()
     try:
         if not is_phone_app_installed(serial, package_name):
@@ -119,7 +130,7 @@ def request_launch_phone_app(
             timeout=8,
         )
         if res.returncode == 0:
-            log_fn(f"[PHONE] تم إرسال طلب الاتصال وفتح تطبيق «محول USB» على الهاتف ({serial}) ✓")
+            log_fn(f"[PHONE] تم إرسال طلب الاتصال وفتح تطبيق «Mezu Controller X» على الهاتف ({serial}) ✓")
             return True
         # Fallback monkey launch
         res2 = subprocess.run(
@@ -139,7 +150,7 @@ def request_launch_phone_app(
 
 
 class PhoneUsbWatcher:
-    """Background daemon that auto-detects plugged Android phones over USB and initiates connection."""
+    """Background daemon that auto-detects ANY plugged Android phone with the app installed and connects it."""
 
     def __init__(
         self,
@@ -147,15 +158,19 @@ class PhoneUsbWatcher:
         log_fn: Callable[[str], None],
         on_devices_changed: Callable[[List[AdbDevice]], None],
         on_phone_ready: Callable[[AdbDevice], None],
+        on_phone_disconnected: Optional[Callable[[str], None]] = None,
     ):
         self.get_settings = get_settings_fn
         self.log = log_fn
         self.on_devices_changed = on_devices_changed
         self.on_phone_ready = on_phone_ready
+        self.on_phone_disconnected = on_phone_disconnected
         self._running = False
         self._thread: Optional[threading.Thread] = None
         self._last_snapshot: str = ""
         self._handled_serials: set[str] = set()
+        self._no_app_checked_at: dict[str, float] = {}
+        self._unauthorized_logged: set[str] = set()
 
     def start(self) -> None:
         if self._running:
@@ -170,8 +185,10 @@ class PhoneUsbWatcher:
     def reset_handled(self, serial: str = "") -> None:
         if serial:
             self._handled_serials.discard(serial)
+            self._no_app_checked_at.pop(serial, None)
         else:
             self._handled_serials.clear()
+            self._no_app_checked_at.clear()
 
     def _loop(self) -> None:
         while self._running:
@@ -183,16 +200,52 @@ class PhoneUsbWatcher:
                     self._last_snapshot = sig
                     self.on_devices_changed(devices)
 
-                    active_serials = {d.serial for d in devices if d.state == "device"}
-                    self._handled_serials.intersection_update(active_serials)
+                active_serials = {d.serial for d in devices if d.state == "device"}
+                disconnected = self._handled_serials - active_serials
+                for gone in disconnected:
+                    self._handled_serials.discard(gone)
+                    self.log(f"[USB] تم فصل الهاتف ({gone}) — بانتظار توصيل أي هاتف...")
+                    if self.on_phone_disconnected is not None:
+                        self.on_phone_disconnected(gone)
 
-                    for dev in devices:
-                        if dev.state == "unauthorized":
-                            self.log(f"[USB] تم اكتشاف {dev.model} — يرجى الموافقة على نافذة تصحيح أخطاء USB على شاشة الهاتف.")
-                        elif dev.state == "device" and dev.serial not in self._handled_serials:
-                            if cfg.preferred_serial and dev.serial != cfg.preferred_serial and len(devices) > 1:
-                                continue
-                            self._handled_serials.add(dev.serial)
-                            self.log(f"[USB] تم التعرف على هاتف متصل بالكابل: {dev.model} ({dev.serial})")
-                            self.on_phone_ready(dev)
+                present_all = {d.serial for d in devices}
+                self._no_app_checked_at = {
+                    s: t for s, t in self._no_app_checked_at.items() if s in present_all
+                }
+                self._unauthorized_logged.intersection_update(present_all)
+
+                connect_any = bool(getattr(cfg, "connect_any_installed_phone", True))
+                now = time.monotonic()
+
+                for dev in devices:
+                    if dev.state == "unauthorized":
+                        if dev.serial not in self._unauthorized_logged:
+                            self._unauthorized_logged.add(dev.serial)
+                            self.log(
+                                f"[USB] تم اكتشاف {dev.model} ({dev.serial}) — يرجى الموافقة على نافذة تصحيح أخطاء USB على شاشة الهاتف."
+                            )
+                        continue
+                    if dev.state != "device" or dev.serial in self._handled_serials:
+                        continue
+                    if not connect_any and cfg.preferred_serial and dev.serial != cfg.preferred_serial:
+                        continue
+
+                    last_check = self._no_app_checked_at.get(dev.serial, 0.0)
+                    if last_check > 0.0 and (now - last_check) < 15.0:
+                        continue
+
+                    if not is_phone_app_installed(dev.serial, cfg.phone_package):
+                        if last_check == 0.0:
+                            self.log(
+                                f"[USB] تم اكتشاف {dev.model} ({dev.serial}) لكن تطبيق ({cfg.phone_package}) غير مثبّت عليه."
+                            )
+                        self._no_app_checked_at[dev.serial] = now
+                        continue
+
+                    self._no_app_checked_at.pop(dev.serial, None)
+                    self._handled_serials.add(dev.serial)
+                    self.log(
+                        f"[USB] تم التعرف تلقائياً على هاتف مثبّت عليه التطبيق: {dev.model} ({dev.serial}) ✓"
+                    )
+                    self.on_phone_ready(dev)
             time.sleep(2.0)

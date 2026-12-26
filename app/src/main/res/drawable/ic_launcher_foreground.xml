@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/app_icon_usb_hub_1797920311142"
+        android:drawable="@drawable/ic_launcher_app_icon"
         android:gravity="center" />
 </layer-list>

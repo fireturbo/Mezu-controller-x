@@ -35,11 +35,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,6 +82,8 @@ import com.example.usb.GyroMotionEngine
  * - Center: CREATE / Touchpad (with glowing Lightbar side strips) / OPTIONS / PS button
  * - Top edges: Analog L2/R2 triggers stacked above L1/R1 bumpers
  */
+private const val GYRO_OWNER_PS = "playstation_screen"
+
 @Composable
 fun PlayStationScreen(
     settings: PlayStationSettings,
@@ -103,6 +107,7 @@ fun PlayStationScreen(
     onBack: () -> Unit,
     onOpenSettings: () -> Unit,
     onSkinChanged: ((String) -> Unit)? = null,
+    onGyroChanged: ((Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -135,8 +140,17 @@ fun PlayStationScreen(
     var touchActive by remember { mutableStateOf(false) }
     var touchX by remember { mutableFloatStateOf(0.5f) }
     var touchY by remember { mutableFloatStateOf(0.5f) }
-    var gyroEnabled by remember(settings.gyroAimEnabled) { mutableStateOf(settings.gyroAimEnabled) }
+    var gyroEnabled by remember { mutableStateOf(settings.gyroAimEnabled) }
     var useWhiteSkin by remember(settings.visualSkin) { mutableStateOf(settings.visualSkin == "DualSense الأبيض") }
+
+    LaunchedEffect(settings.gyroAimEnabled) {
+        gyroEnabled = settings.gyroAimEnabled
+        if (!settings.gyroAimEnabled) {
+            gyroEngine.stop(GYRO_OWNER_PS)
+            gyroX = 0f
+            gyroY = 0f
+        }
+    }
 
     fun toggleSkin() {
         val next = !useWhiteSkin
@@ -151,6 +165,22 @@ fun PlayStationScreen(
         onSendPlayStation(buttonsMask, dpadHat, lx, effLy, rx, effRy, l2, r2, gyroX, gyroY, touchActive, touchX, touchY)
     }
 
+    fun toggleGyro() {
+        if (!gyroEngine.isAvailable) return
+        val next = !gyroEnabled
+        gyroEnabled = next
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        if (!next) {
+            gyroEngine.stop(GYRO_OWNER_PS)
+            gyroX = 0f
+            gyroY = 0f
+            dispatch()
+        }
+        onGyroChanged?.invoke(next)
+    }
+
+    val currentDispatch by rememberUpdatedState(::dispatch)
+
     fun setBit(bit: Int, down: Boolean) {
         if (down) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         buttonsMask = if (down) buttonsMask or bit else buttonsMask and bit.inv()
@@ -163,20 +193,20 @@ fun PlayStationScreen(
         dispatch()
     }
 
-    DisposableEffect(gyroEnabled) {
+    DisposableEffect(gyroEnabled, gyroEngine) {
         if (gyroEnabled && gyroEngine.isAvailable) {
-            gyroEngine.setCallback { x, y, _ ->
+            gyroEngine.start(GYRO_OWNER_PS) { x, y, _ ->
                 gyroX = x
                 gyroY = y
-                dispatch()
+                currentDispatch()
             }
-            gyroEngine.start()
+        } else {
+            gyroEngine.stop(GYRO_OWNER_PS)
+            gyroX = 0f
+            gyroY = 0f
         }
         onDispose {
-            if (gyroEnabled) {
-                gyroEngine.setCallback(null)
-                gyroEngine.stop()
-            }
+            gyroEngine.stop(GYRO_OWNER_PS)
         }
     }
 
@@ -199,12 +229,7 @@ fun PlayStationScreen(
                 touchX = touchX,
                 touchY = touchY,
                 gyroEnabled = gyroEnabled,
-                onToggleGyro = {
-                    if (gyroEngine.isAvailable) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        gyroEnabled = !gyroEnabled
-                    }
-                },
+                onToggleGyro = ::toggleGyro,
                 onSetBit = ::setBit,
                 onSetDpad = ::setDpad,
                 onMoveLeftStick = { x, y -> lx = x; ly = y; dispatch() },
@@ -218,8 +243,14 @@ fun PlayStationScreen(
                     dispatch()
                 },
                 onSwitchSkin = ::toggleSkin,
-                onBack = onBack,
-                onOpenSettings = onOpenSettings,
+                onBack = {
+                    gyroEngine.stop(GYRO_OWNER_PS)
+                    onBack()
+                },
+                onOpenSettings = {
+                    gyroEngine.stop(GYRO_OWNER_PS)
+                    onOpenSettings()
+                },
                 modifier = modifier,
             )
             return@CompositionLocalProvider
@@ -297,7 +328,7 @@ fun PlayStationScreen(
                             .padding(horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        IconButton(onClick = onBack, modifier = Modifier.testTag("header_back_button")) {
+                        IconButton(onClick = { gyroEngine.stop(GYRO_OWNER_PS); onBack() }, modifier = Modifier.testTag("header_back_button")) {
                             Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "رجوع", tint = Color.White, modifier = Modifier.size(18.dp))
                         }
                         MonoText(
@@ -305,10 +336,10 @@ fun PlayStationScreen(
                             color = lightbarColor,
                         )
                         if (gyroEngine.isAvailable) {
-                            IconButton(onClick = { gyroEnabled = !gyroEnabled }) {
+                            IconButton(onClick = ::toggleGyro, modifier = Modifier.testTag("ps_gyro_toggle")) {
                                 Icon(
                                     Icons.Rounded.ScreenRotation,
-                                    contentDescription = "الجيروسكوب",
+                                    contentDescription = if (gyroEnabled) "إيقاف الجيروسكوب" else "تشغيل الجيروسكوب",
                                     tint = if (gyroEnabled) lightbarColor else Color(0xFF64748B),
                                     modifier = Modifier.size(18.dp),
                                 )
@@ -317,7 +348,7 @@ fun PlayStationScreen(
                         IconButton(onClick = ::toggleSkin, modifier = Modifier.testTag("ps_switch_skin_button")) {
                             Icon(Icons.Rounded.Palette, contentDescription = "تغيير شكل الذراع إلى DualSense الأبيض", tint = lightbarColor, modifier = Modifier.size(18.dp))
                         }
-                        IconButton(onClick = onOpenSettings, modifier = Modifier.testTag("open_device_settings_button")) {
+                        IconButton(onClick = { gyroEngine.stop(GYRO_OWNER_PS); onOpenSettings() }, modifier = Modifier.testTag("open_device_settings_button")) {
                             Icon(Icons.Rounded.Tune, contentDescription = "إعدادات", tint = lightbarColor, modifier = Modifier.size(18.dp))
                         }
                     }

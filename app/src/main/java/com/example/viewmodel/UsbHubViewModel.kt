@@ -415,16 +415,18 @@ class UsbHubViewModel(application: Application) : AndroidViewModel(application) 
         usbServer.sendHidPacket(HidProtocol.encodeDisplayTouch(action, normX, normY))
     }
 
-    fun sendDisplayConfig() {
-        val ds = uiState.value.displaySettings
+    fun sendDisplayConfig(overrideSettings: DisplaySettings? = null) {
+        val ds = overrideSettings ?: uiState.value.displaySettings
         val (w, h) = when (ds.resolution) {
             "720p" -> 1280 to 720
             "1440p" -> 1920 to 1080
             else -> 1600 to 900
         }
         val quality = ((ds.bitrateMbps.coerceIn(4, 60) / 60f) * 55f + 38f).toInt().coerceIn(38, 92)
-        usbServer.sendHidPacket(HidProtocol.encodeDisplayConfig(w, h, ds.targetFps.coerceIn(10, 60), quality))
-        notifyToast("تم إرسال إعدادات البث (${w}x${h} @ ${ds.targetFps}fps) إلى الكمبيوتر")
+        val monitorMode = if (ds.displayMode == "إضافية") 1 else 0
+        usbServer.sendHidPacket(HidProtocol.encodeDisplayConfig(w, h, ds.targetFps.coerceIn(10, 60), quality, monitorMode))
+        val modeLabel = if (monitorMode == 1) "شاشة إضافية" else "انعكاس الشاشة"
+        notifyToast("تم إرسال إعدادات البث ($modeLabel • ${w}x${h} @ ${ds.targetFps}fps)")
     }
 
     fun toggleInstallerServer() {
@@ -597,6 +599,18 @@ class UsbHubViewModel(application: Application) : AndroidViewModel(application) 
         )
     }
 
+    fun setUpdateAutoInstall(enabled: Boolean) {
+        updateManager.setAutoInstallEnabled(enabled)
+        notifyToast(
+            if (enabled) "تم تفعيل التثبيت التلقائي فور اكتمال التنزيل"
+            else "تم إيقاف التثبيت التلقائي"
+        )
+    }
+
+    fun retryPendingUpdateInstall() {
+        updateManager.retryPendingInstallIfAllowed(onMessage = ::notifyToast)
+    }
+
     fun setUpdatePreReleases(include: Boolean) {
         updateManager.setIncludePreReleases(include)
     }
@@ -612,7 +626,7 @@ class UsbHubViewModel(application: Application) : AndroidViewModel(application) 
     override fun onCleared() {
         super.onCleared()
         updateManager.close()
-        gyroEngine.stop()
+        gyroEngine.forceStop()
         installerServer.stop()
         usbServer.shutdown()
     }

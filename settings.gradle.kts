@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "USB Hub Control"
+rootProject.name = "Mezu Controller X"
 
 include(":app")

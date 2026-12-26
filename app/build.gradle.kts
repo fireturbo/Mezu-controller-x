@@ -16,8 +16,11 @@ android {
     applicationId = "com.mezutec.usbhub"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0"
+    versionCode = 2
+    versionName = "1.1.0"
+
+    buildConfigField("String", "DEFAULT_UPDATE_OWNER", "\"fireturbo\"")
+    buildConfigField("String", "DEFAULT_UPDATE_REPO", "\"Mezu-controller-x\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

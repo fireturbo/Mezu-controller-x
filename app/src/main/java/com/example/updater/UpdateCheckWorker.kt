@@ -83,5 +83,9 @@ object UpdateScheduler {
 }
 
 internal fun matchesAndroidApk(assetName: String): Boolean {
-    return assetName.endsWith(".apk", ignoreCase = true)
+    val lower = assetName.lowercase()
+    return lower.endsWith(".apk") &&
+        lower.contains("release") &&
+        !lower.contains("debug") &&
+        !lower.contains("unsigned")
 }

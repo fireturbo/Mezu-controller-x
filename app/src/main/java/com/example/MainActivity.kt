@@ -7,6 +7,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -17,25 +19,32 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Usb
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -53,9 +62,12 @@ import com.example.ui.screens.UpdatesScreen
 import com.example.ui.screens.UsbSetupScreen
 import com.example.ui.screens.WebcamScreen
 import com.example.ui.screens.XboxScreen
+import com.example.ui.theme.GlassAmbientBackdrop
 import com.example.ui.theme.UsbHubTheme
+import com.example.ui.theme.frostedGlass
 import com.example.updater.UpdateNotificationHelper
 import com.example.viewmodel.UsbHubViewModel
+import com.pavi2410.appupdater.UpdateState
 
 private sealed interface AppDestination {
     data object Hub : AppDestination
@@ -127,6 +139,19 @@ private fun UsbHubApp(
 
     var destination by remember { mutableStateOf<AppDestination>(AppDestination.Hub) }
     var activeTab by remember { mutableStateOf(TopTab.DEVICES) }
+    var dismissedUpdateTag by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val availableUpdateState = updateState as? UpdateState.UpdateAvailable
+    val isUpdateAvailable = hasUnseenUpdate ||
+        availableUpdateState != null ||
+        updateState is UpdateState.ReadyToInstall
+
+    fun openUpdatesScreenAndCheck() {
+        destination = AppDestination.Updates
+        if (updateState is UpdateState.Idle || updateState is UpdateState.Error) {
+            viewModel.checkForUpdates()
+        }
+    }
 
     LaunchedEffect(openUpdatesRequest) {
         if (openUpdatesRequest) {
@@ -194,6 +219,13 @@ private fun UsbHubApp(
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isWide = maxWidth >= 680.dp
+        val isGlass = state.appearance.preset.isGlass
+        var glassAccent by remember { mutableStateOf(state.activePeripheral.accent) }
+        val animatedGlassAccent by animateColorAsState(
+            targetValue = glassAccent,
+            animationSpec = tween(480),
+            label = "glass_backdrop_accent",
+        )
         val isFullScreenGamepad = (destination as? AppDestination.Controller)?.type in listOf(
             PeripheralType.PLAYSTATION,
             PeripheralType.XBOX,
@@ -208,13 +240,26 @@ private fun UsbHubApp(
             !isFullScreenGamepad
         val showBottomNav = !isWide && showChrome
 
+        if (isGlass && !isEdgeToEdgeWhiteGamepad) {
+            GlassAmbientBackdrop(
+                accent = animatedGlassAccent,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+
         Scaffold(
             contentWindowInsets = if (isEdgeToEdgeWhiteGamepad) WindowInsets(0, 0, 0, 0) else WindowInsets.safeDrawing,
-            containerColor = MaterialTheme.colorScheme.background,
+            containerColor = if (isGlass && !isEdgeToEdgeWhiteGamepad) Color.Transparent else MaterialTheme.colorScheme.background,
             snackbarHost = { SnackbarHost(snackbarHostState) },
             bottomBar = {
                 if (showBottomNav) {
-                    NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                    NavigationBar(
+                        containerColor = if (isGlass) Color.Transparent else MaterialTheme.colorScheme.surface,
+                        tonalElevation = if (isGlass) 0.dp else 3.dp,
+                        modifier = if (isGlass) {
+                            Modifier.frostedGlass(RectangleShape, borderWidth = 1.dp, shadowElevation = 0.dp)
+                        } else Modifier,
+                    ) {
                         TopTab.entries.forEach { tab ->
                             val selected = activeTab == tab && destination !is AppDestination.Settings
                             NavigationBarItem(
@@ -222,6 +267,15 @@ private fun UsbHubApp(
                                 onClick = { navigateToTab(tab) },
                                 icon = { Icon(tab.icon, contentDescription = tab.labelAr) },
                                 label = { Text(tab.labelAr) },
+                                colors = if (isGlass) {
+                                    NavigationBarItemDefaults.colors(
+                                        selectedIconColor = MaterialTheme.colorScheme.secondary,
+                                        selectedTextColor = MaterialTheme.colorScheme.secondary,
+                                        indicatorColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.22f),
+                                        unselectedIconColor = Color.White.copy(alpha = 0.62f),
+                                        unselectedTextColor = Color.White.copy(alpha = 0.62f),
+                                    )
+                                } else NavigationBarItemDefaults.colors(),
                                 modifier = Modifier.testTag("nav_${tab.name.lowercase()}"),
                             )
                         }
@@ -235,7 +289,12 @@ private fun UsbHubApp(
                     .padding(innerPadding),
             ) {
                 if (isWide && showChrome) {
-                    NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
+                    NavigationRail(
+                        containerColor = if (isGlass) Color.Transparent else MaterialTheme.colorScheme.surface,
+                        modifier = if (isGlass) {
+                            Modifier.frostedGlass(RectangleShape, borderWidth = 1.dp, shadowElevation = 0.dp)
+                        } else Modifier,
+                    ) {
                         TopTab.entries.forEach { tab ->
                             NavigationRailItem(
                                 selected = activeTab == tab,
@@ -260,9 +319,10 @@ private fun UsbHubApp(
                             onSelectTransport = viewModel::setTransportMode,
                             onRefresh = viewModel::refreshHardware,
                             onOpenAppearance = { destination = AppDestination.Appearance },
-                            onOpenUpdates = { destination = AppDestination.Updates },
-                            hasUnseenUpdate = hasUnseenUpdate,
+                            onOpenUpdates = ::openUpdatesScreenAndCheck,
+                            hasUnseenUpdate = isUpdateAvailable,
                             onOpenSetup = { navigateToTab(TopTab.SETUP) },
+                            onGlassAccentChanged = { glassAccent = it },
                         )
 
                         AppDestination.Appearance -> AppearanceScreen(
@@ -281,6 +341,8 @@ private fun UsbHubApp(
                             onInstallUpdate = viewModel::installAppUpdate,
                             onSaveRepository = viewModel::saveUpdateRepository,
                             onToggleAutoCheck = viewModel::setUpdateAutoCheck,
+                            onToggleAutoInstall = viewModel::setUpdateAutoInstall,
+                            onResumePendingInstall = viewModel::retryPendingUpdateInstall,
                             onTogglePreReleases = viewModel::setUpdatePreReleases,
                             onOpenNotificationSettings = viewModel::openNotificationSettings,
                             onMarkViewed = viewModel::markUpdatesViewed,
@@ -296,8 +358,8 @@ private fun UsbHubApp(
                             onRestartBridge = viewModel::restartHidBridge,
                             onClearLogs = viewModel::clearLogs,
                             onNotify = viewModel::notifyToast,
-                            onOpenUpdates = { destination = AppDestination.Updates },
-                            hasUnseenUpdate = hasUnseenUpdate,
+                            onOpenUpdates = ::openUpdatesScreenAndCheck,
+                            hasUnseenUpdate = isUpdateAvailable,
                         )
 
                         is AppDestination.Settings -> DeviceSettingsScreen(
@@ -319,6 +381,12 @@ private fun UsbHubApp(
                                 onSendMouse = viewModel::sendMouse,
                                 onBack = { navigateToTab(TopTab.DEVICES) },
                                 onOpenSettings = { destination = AppDestination.Settings(PeripheralType.MOUSE) },
+                                onGyroChanged = { enabled ->
+                                    viewModel.saveSettings(
+                                        PeripheralType.MOUSE,
+                                        state.mouseSettings.copy(gyroAirMouse = enabled),
+                                    )
+                                },
                             )
 
                             PeripheralType.KEYBOARD -> KeyboardScreen(
@@ -345,6 +413,12 @@ private fun UsbHubApp(
                                     viewModel.saveSettings(
                                         PeripheralType.PLAYSTATION,
                                         state.playStationSettings.copy(visualSkin = skin),
+                                    )
+                                },
+                                onGyroChanged = { enabled ->
+                                    viewModel.saveSettings(
+                                        PeripheralType.PLAYSTATION,
+                                        state.playStationSettings.copy(gyroAimEnabled = enabled),
                                     )
                                 },
                             )
@@ -374,7 +448,10 @@ private fun UsbHubApp(
                                 frameBitmap = displayFrame,
                                 onToggleReceiver = viewModel::toggleDisplayReceiver,
                                 onSendTouch = viewModel::sendDisplayTouch,
-                                onSyncConfig = viewModel::sendDisplayConfig,
+                                onSyncConfig = { override -> viewModel.sendDisplayConfig(override) },
+                                onUpdateSettings = { next ->
+                                    viewModel.saveSettings(PeripheralType.DISPLAY, next)
+                                },
                                 onBack = { navigateToTab(TopTab.DEVICES) },
                                 onOpenSettings = { destination = AppDestination.Settings(PeripheralType.DISPLAY) },
                             )
@@ -402,6 +479,53 @@ private fun UsbHubApp(
                         }
                     }
                 }
+            }
+        }
+
+        if (availableUpdateState != null && destination !is AppDestination.Updates) {
+            val tag = availableUpdateState.release.tagName.ifBlank { availableUpdateState.release.version }
+            if (tag.isNotBlank() && dismissedUpdateTag != tag) {
+                val previewNotes = availableUpdateState.release.changelog
+                    .trim()
+                    .take(220)
+                    .ifEmpty { "يتوفر إصدار أحدث من Mezu Controller X جاهز للتنزيل والتثبيت المباشر." }
+                AlertDialog(
+                    onDismissRequest = { dismissedUpdateTag = tag },
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Rounded.NotificationsActive,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary,
+                        )
+                    },
+                    title = { Text("تحديث جديد متاح ($tag)") },
+                    text = {
+                        Text(
+                            text = "يتوفر إصدار جديد من Mezu Controller X.\n\n$previewNotes",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                dismissedUpdateTag = tag
+                                destination = AppDestination.Updates
+                                viewModel.downloadAppUpdate()
+                            },
+                            modifier = Modifier.testTag("update_alert_open_button"),
+                        ) {
+                            Text("تنزيل وتثبيت الآن")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(
+                            onClick = { dismissedUpdateTag = tag },
+                            modifier = Modifier.testTag("update_alert_dismiss_button"),
+                        ) {
+                            Text("لاحقاً")
+                        }
+                    },
+                )
             }
         }
     }

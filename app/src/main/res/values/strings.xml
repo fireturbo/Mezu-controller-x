@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">محول USB</string>
+    <string name="app_name">Mezu Controller X</string>
     <string name="hub_subtitle">بديل متكامل لأدوات التحكم والوسائط عبر كابل USB</string>
     <string name="nav_devices">الأجهزة</string>
     <string name="nav_controllers">التحكم</string>
@@ -28,7 +28,7 @@
     <string name="status_root_ready">وضع ConfigFS (روت) متاح</string>
     <string name="status_bridge_mode">وضع جسر USB (بدون روت)</string>
     <string name="usb_channel_name">خدمة جسر USB</string>
-    <string name="usb_notification_title">محول USB نشط</string>
+    <string name="usb_notification_title">Mezu Controller X نشط</string>
     <string name="usb_notification_text">تم تشغيل جسر النقل عبر كابل USB</string>
 
     <string name="camera_permission_needed">يلزم إذن الكاميرا لتشغيل كاميرا الويب وبث الإطارات عبر USB.</string>

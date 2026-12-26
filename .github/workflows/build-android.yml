@@ -132,22 +132,38 @@ jobs:
           {
             echo "## Android Release Build Skipped"
             echo ""
-            echo "Debug APK was built successfully. To also export signed **Release APK & AAB**, add these repository secrets in **Settings → Secrets and variables → Actions**:"
+            echo "To export signed **Release APK & AAB** for OTA updates, add these repository secrets in **Settings → Secrets and variables → Actions**:"
             echo "- \`ANDROID_KEYSTORE_BASE64\` (base64 of your \`my-upload-key.jks\`, alias \`upload\`)"
             echo "- \`ANDROID_STORE_PASSWORD\`"
             echo "- \`ANDROID_KEY_PASSWORD\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Publish GitHub Release (on v* tag)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Require Release signing secrets on v* tags
+        if: startsWith(github.ref, 'refs/tags/v') && env.HAS_RELEASE_KEYSTORE != 'true'
+        run: |
+          echo "::error::Missing ANDROID_KEYSTORE_BASE64 / ANDROID_STORE_PASSWORD / ANDROID_KEY_PASSWORD secrets required to publish a signed Release APK."
+          exit 1
+
+      - name: Stage versioned signed Release APK for OTA
+        if: startsWith(github.ref, 'refs/tags/v') && env.HAS_RELEASE_KEYSTORE == 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/ota-release"
+          APK=$(ls app/build/outputs/apk/release/*.apk | grep -viE 'unsigned|debug' | head -n 1)
+          if [ -z "$APK" ]; then
+            echo "::error::Signed Release APK not found!"
+            exit 1
+          fi
+          cp "$APK" "$RUNNER_TEMP/ota-release/usb-hub-${GITHUB_REF_NAME}-release.apk"
+
+      - name: Publish GitHub Release (on v* tag, signed Release only)
+        if: startsWith(github.ref, 'refs/tags/v') && env.HAS_RELEASE_KEYSTORE == 'true'
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            app/build/outputs/apk/debug/*.apk
-            app/build/outputs/apk/release/*.apk
+            ${{ runner.temp }}/ota-release/usb-hub-${{ github.ref_name }}-release.apk
             app/build/outputs/bundle/release/*.aab
           generate_release_notes: true
 
       - name: Clean up temporary keystore files
         if: always()
-        run: rm -f "$RUNNER_TEMP/my-upload-key.jks" debug.keystore
+        run: rm -rf "$RUNNER_TEMP/my-upload-key.jks" "$RUNNER_TEMP/ota-release" debug.keystore

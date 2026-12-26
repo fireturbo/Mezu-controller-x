@@ -39,7 +39,12 @@ class UsbInstallerServer(private val context: Context) {
         "usb_hub_pc.py",
         "config.py",
         "cursor_rescue.py",
+        "native_mouse.py",
+        "background_helper.py",
+        "driver_bootstrapper.py",
         "driver_manager.py",
+        "pc_updater.py",
+        "virtual_display.py",
         "adb_watcher.py",
         "devices.py",
         "install_usb_hub_windows.ps1",
@@ -48,6 +53,9 @@ class UsbInstallerServer(private val context: Context) {
         "setup_linux_macos.sh",
         "start_usb_hub.bat",
         "requirements.txt",
+        "app_icon.png",
+        "app_icon_512.png",
+        "app_icon.ico",
         "README_AR.md",
         "drivers/windows/drivers_manifest.json",
         "drivers/windows/install_drivers.ps1",
@@ -174,7 +182,7 @@ class UsbInstallerServer(private val context: Context) {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>محول USB — تثبيت برنامج الكمبيوتر</title>
+<title>Mezu Controller X — تثبيت برنامج الكمبيوتر</title>
 <style>
   body { background:#0B0E14; color:#F0F4FA; font-family:system-ui,-apple-system,Segoe UI,sans-serif; margin:0; padding:32px 16px; }
   .card { max-width:680px; margin:0 auto; background:#131822; border:1px solid #283448; border-radius:20px; padding:28px; }
@@ -190,7 +198,7 @@ class UsbInstallerServer(private val context: Context) {
 </head>
 <body>
   <div class="card">
-    <h1>محول USB — مثبّت الكمبيوتر</h1>
+    <h1>Mezu Controller X — مثبّت الكمبيوتر</h1>
     <p>هذه الصفحة مقدَّمة مباشرةً من هاتفك عبر كابل USB. حمّل الحزمة وشغّل المثبّت لتثبيت برنامج الكمبيوتر والتعريفات اللازمة (Python وADB وتعريف ViGEmBus لذراعي Xbox وPlayStation).</p>
     <a class="btn" href="/download/usb_hub_pc_installer.zip">⬇ تحميل الحزمة الكاملة (ZIP)</a>
     <ol>

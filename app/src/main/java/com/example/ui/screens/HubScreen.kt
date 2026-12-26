@@ -23,10 +23,12 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Usb
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -65,9 +67,27 @@ fun HubScreen(
     onOpenUpdates: () -> Unit,
     hasUnseenUpdate: Boolean,
     onOpenSetup: () -> Unit,
+    onGlassAccentChanged: (Color) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val tokens = LocalDesignTokens.current
+    if (tokens.isGlass) {
+        GlassDialHub(
+            state = state,
+            onOpenPeripheral = onOpenPeripheral,
+            onOpenSettings = onOpenSettings,
+            onSelectTransport = onSelectTransport,
+            onRefresh = onRefresh,
+            onOpenAppearance = onOpenAppearance,
+            onOpenUpdates = onOpenUpdates,
+            hasUnseenUpdate = hasUnseenUpdate,
+            onOpenSetup = onOpenSetup,
+            onAccentChanged = onGlassAccentChanged,
+            modifier = modifier,
+        )
+        return
+    }
+
     val gridGap = (tokens.spacingUnitDp * 0.85f).coerceIn(8f, 20f).dp
     val cardRadius = tokens.cornerRadiusDp.dp
     val heroShape = RoundedCornerShape((tokens.cornerRadiusDp * 1.25f).coerceIn(0f, 24f).dp)
@@ -126,7 +146,35 @@ fun HubScreen(
                     ) {
                         StatusPill(state = state.connectionState)
                         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Box {
+                            if (hasUnseenUpdate) {
+                                Surface(
+                                    onClick = onOpenUpdates,
+                                    shape = RoundedCornerShape(50),
+                                    color = MaterialTheme.colorScheme.secondary,
+                                    border = BorderStroke(1.5.dp, Color(0xFF0B0E14)),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("hub_updates_button"),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.NotificationsActive,
+                                            contentDescription = "يتوفر تحديث جديد",
+                                            tint = Color(0xFF06131C),
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Text(
+                                            text = "تحديث",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = Color(0xFF06131C),
+                                        )
+                                    }
+                                }
+                            } else {
                                 IconButton(
                                     onClick = onOpenUpdates,
                                     modifier = Modifier.testTag("hub_updates_button"),
@@ -135,17 +183,6 @@ fun HubScreen(
                                         imageVector = Icons.Rounded.SystemUpdate,
                                         contentDescription = "التحقق من التحديثات",
                                         tint = Color.White,
-                                    )
-                                }
-                                if (hasUnseenUpdate) {
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.TopEnd)
-                                            .padding(top = 10.dp, end = 10.dp)
-                                            .size(9.dp)
-                                            .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.secondary)
-                                            .border(1.5.dp, Color(0xFF0B0E14), CircleShape),
                                     )
                                 }
                             }
@@ -174,7 +211,7 @@ fun HubScreen(
 
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "محول USB",
+                            text = "Mezu Controller X",
                             style = MaterialTheme.typography.headlineLarge,
                             color = Color.White,
                         )
