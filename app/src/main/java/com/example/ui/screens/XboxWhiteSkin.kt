@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material3.MaterialTheme
 import com.example.data.ConnectionState
 import com.example.ui.components.MonoText
 import com.example.ui.theme.XboxA
@@ -460,7 +461,13 @@ fun XboxWhiteSkin(
                     modifier = Modifier.size(18.dp),
                 )
             }
-            MonoText(connectionState.labelAr, color = accent)
+            Text(
+                text = connectionState.labelAr,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = accent,
+                modifier = Modifier.padding(horizontal = 6.dp),
+                maxLines = 1,
+            )
             IconButton(onClick = onOpenSettings, modifier = Modifier.testTag("open_device_settings_button")) {
                 Icon(
                     Icons.Rounded.Tune,

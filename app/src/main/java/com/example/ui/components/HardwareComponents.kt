@@ -396,7 +396,12 @@ fun MetricBadge(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(modifier = Modifier.height(3.dp))
-            MonoText(text = value, color = animatedAccent)
+            Text(
+                text = value,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                color = animatedAccent,
+                maxLines = 1,
+            )
         }
     }
 }
@@ -479,7 +484,12 @@ fun HardwareActionTile(
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                MonoText(text = badge, color = accent)
+                Text(
+                    text = badge,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = accent,
+                    maxLines = 1,
+                )
             }
         }
     }

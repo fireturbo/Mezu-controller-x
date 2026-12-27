@@ -57,6 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material3.MaterialTheme
 import com.example.data.ConnectionState
 import com.example.ui.components.MonoText
 import kotlin.math.hypot
@@ -482,7 +483,13 @@ fun DualSenseWhiteSkin(
             IconButton(onClick = onBack, modifier = Modifier.testTag("header_back_button")) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "رجوع", tint = Color.White, modifier = Modifier.size(18.dp))
             }
-            MonoText(connectionState.labelAr, color = lightbarColor)
+            Text(
+                text = connectionState.labelAr,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = lightbarColor,
+                modifier = Modifier.padding(horizontal = 6.dp),
+                maxLines = 1,
+            )
             IconButton(onClick = onOpenSettings, modifier = Modifier.testTag("open_device_settings_button")) {
                 Icon(Icons.Rounded.Tune, contentDescription = "إعدادات", tint = Color.White, modifier = Modifier.size(18.dp))
             }

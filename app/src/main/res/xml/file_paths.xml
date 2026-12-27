@@ -3,4 +3,7 @@
     <cache-path
         name="app_updates"
         path="app_updates/" />
+    <cache-path
+        name="file_bridge_cache"
+        path="file_bridge/" />
 </paths>

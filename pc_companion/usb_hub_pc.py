@@ -20,7 +20,15 @@ import webbrowser
 from pathlib import Path
 from typing import List
 
-from adb_watcher import AdbDevice, PhoneUsbWatcher, forward_ports_for_device, list_adb_devices, request_launch_phone_app
+from adb_watcher import (
+    AdbDevice,
+    PhoneUsbWatcher,
+    check_file_bridge_health,
+    forward_ports_for_device,
+    list_adb_devices,
+    request_launch_phone_app,
+    reverse_file_bridge_port,
+)
 from background_helper import SystemTrayController, is_autostart_enabled, set_autostart_enabled
 from config import CONFIG_FILE, AppConfig, load_config, save_config
 from cursor_rescue import CursorRescueCoordinator
@@ -32,6 +40,7 @@ from driver_manager import (
     open_windows_game_controllers,
 )
 from devices import WEBCAM_PORT, UsbHubPcEngine, list_monitors
+from file_bridge_server import DEFAULT_HOST as FILE_BRIDGE_HOST, DEFAULT_PORT as FILE_BRIDGE_PORT, FileBridgeServer
 from pc_updater import (
     APP_NAME,
     APP_VERSION,
@@ -82,6 +91,7 @@ class UsbHubDesktopApp:
             "HID": tk.StringVar(value="متوقف"),
             "DISPLAY": tk.StringVar(value="متوقف"),
             "VCAM": tk.StringVar(value="متوقف"),
+            "FILES": tk.StringVar(value="متوقف"),
         }
 
         self.v_phys_mouse = tk.StringVar(value="ماوس فعلي: جاري الفحص")
@@ -126,11 +136,20 @@ class UsbHubDesktopApp:
         self._pump_logs()
         self.refresh_drivers_view()
 
+        self.file_bridge = FileBridgeServer(
+            host=FILE_BRIDGE_HOST,
+            port=self.cfg.file_bridge.port or FILE_BRIDGE_PORT,
+            max_upload_bytes=max(1, int(self.cfg.file_bridge.max_upload_mb)) * 1024 * 1024,
+            log_fn=self.enqueue_log,
+        )
+
         self.cursor_rescue.start()
         self.watcher.start()
         self.tray.start()
         if self.cfg.general.auto_connect_on_detect:
             self.engine.start_hid()
+        if self.cfg.file_bridge.enabled:
+            self._start_file_bridge()
 
         if self.cfg.general.auto_bootstrap_drivers:
             if spawn_background_bootstrapper():
@@ -274,6 +293,7 @@ class UsbHubDesktopApp:
             ("التحكم HID", "HID", ACCENT_CYAN),
             ("بث الشاشة", "DISPLAY", ACCENT_AMBER),
             ("الكاميرا الافتراضية", "VCAM", ACCENT_RED),
+            ("جسر الملفات", "FILES", "#6EA8B8"),
         ]:
             box = tk.Frame(stat, bg=BG_CARD, padx=10, pady=10, highlightbackground="#253044", highlightthickness=1)
             box.pack(side="right", expand=True, fill="x", padx=4)
@@ -311,12 +331,14 @@ class UsbHubDesktopApp:
         self.v_auto_bootstrap = tk.BooleanVar(value=self.cfg.general.auto_bootstrap_drivers)
         self.v_auto_updates = tk.BooleanVar(value=self.cfg.general.auto_check_updates)
         self.v_auto_install_updates = tk.BooleanVar(value=self.cfg.general.auto_install_updates)
+        self.v_file_bridge = tk.BooleanVar(value=self.cfg.file_bridge.enabled)
         self.v_autostart = tk.BooleanVar(value=is_autostart_enabled())
         for text, var in [
             ("اكتشاف الهاتف تلقائياً عند توصيل الكابل", self.v_auto_detect),
             ("الاتصال تلقائياً بأي هاتف مثبّت عليه التطبيق (دون تثبيت جهاز واحد)", self.v_connect_any),
             (f"فتح تطبيق «{APP_NAME}» على الهاتف تلقائياً", self.v_auto_launch),
             ("بدء جسر التحكم تلقائياً", self.v_auto_connect),
+            ("تشغيل جسر الملفات والوسائط (File & Media Bridge) محلياً", self.v_file_bridge),
             ("التحقق من التعريفات وتحميل الناقص تلقائياً في الخلفية عند الفتح", self.v_auto_bootstrap),
             ("التحقق التلقائي من التحديثات وإرسال إشعار عند توفر نسخة جديدة", self.v_auto_updates),
             ("تنزيل وتثبيت التحديثات تلقائياً فور توفرها", self.v_auto_install_updates),
@@ -639,7 +661,16 @@ class UsbHubDesktopApp:
 
     def _on_phone_auto_detected(self, dev: AdbDevice):
         def worker():
+            if self.cfg.file_bridge.enabled and not self.file_bridge.is_running:
+                self._start_file_bridge()
             forward_ports_for_device(dev.serial, self.enqueue_log)
+            if self.cfg.file_bridge.enabled:
+                ok_health = check_file_bridge_health(self.cfg.file_bridge.port or FILE_BRIDGE_PORT)
+                if ok_health:
+                    reverse_file_bridge_port(dev.serial, self.enqueue_log, port=self.cfg.file_bridge.port or FILE_BRIDGE_PORT)
+                    self.set_status("FILES", "يعمل ✓")
+                else:
+                    self.set_status("FILES", "تعذر التحقق")
             if self.cfg.general.auto_launch_phone_app:
                 request_launch_phone_app(
                     dev.serial,
@@ -732,7 +763,20 @@ class UsbHubDesktopApp:
         self.cfg.general.auto_check_updates = self.v_auto_updates.get()
         self.cfg.general.auto_install_updates = self.v_auto_install_updates.get()
         self.cfg.general.run_in_background = self.v_run_bg.get()
+        want_files = self.v_file_bridge.get()
+        self.cfg.file_bridge.enabled = want_files
+        if want_files and not self.file_bridge.is_running:
+            self._start_file_bridge()
+        elif not want_files and self.file_bridge.is_running:
+            self.file_bridge.stop()
+            self.set_status("FILES", "متوقف")
         save_config(self.cfg)
+
+    def _start_file_bridge(self):
+        if self.file_bridge.start():
+            self.set_status("FILES", "يعمل ✓")
+        else:
+            self.set_status("FILES", "خطأ")
 
     def _apply_update_button_state(self, info: UpdateInfo | None, checking: bool = False, status_text: str = ""):
         if status_text:
@@ -1066,6 +1110,7 @@ class UsbHubDesktopApp:
         if self.cursor_rescue:
             self.cursor_rescue.shutdown()
         self.watcher.stop()
+        self.file_bridge.stop()
         self.engine.shutdown()
         self.root.destroy()
 
@@ -1092,9 +1137,17 @@ def run_cli():
         ),
         on_phone_disconnected=lambda _s: eng.restart_hid_connection() if cfg.general.auto_connect_on_detect else None,
     )
+    file_bridge = FileBridgeServer(
+        host=FILE_BRIDGE_HOST,
+        port=cfg.file_bridge.port or FILE_BRIDGE_PORT,
+        max_upload_bytes=max(1, int(cfg.file_bridge.max_upload_mb)) * 1024 * 1024,
+        log_fn=log,
+    )
     rescue.start()
     watcher.start()
     eng.start_hid()
+    if cfg.file_bridge.enabled:
+        file_bridge.start()
     if cfg.general.auto_bootstrap_drivers:
         spawn_background_bootstrapper()
     if cfg.general.auto_check_updates:
@@ -1127,6 +1180,7 @@ def run_cli():
     except KeyboardInterrupt:
         rescue.shutdown()
         watcher.stop()
+        file_bridge.stop()
         eng.shutdown()
 
 

@@ -63,7 +63,7 @@ fun EthernetScreen(
 
     Column(modifier = modifier.fillMaxSize()) {
         PeripheralHeaderBar(
-            title = "كابل إيثرنت USB (${settings.protocol})",
+            title = "شبكة USB",
             accent = accent,
             connectionState = connectionState,
             onBack = onBack,
@@ -143,11 +143,13 @@ fun EthernetScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("معدل التدفق المباشر", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                        MonoText(
-                            text = "↓ %.1f kbps  ↑ %.1f kbps".format(telemetry.rxKbps, telemetry.txKbps),
-                            color = accent,
-                        )
+                        Text("حركة البيانات", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                        if (telemetry.rxKbps > 0.1f || telemetry.txKbps > 0.1f) {
+                            MonoText(
+                                text = "↓ %.0f  ↑ %.0f KB/s".format(telemetry.rxKbps / 8f, telemetry.txKbps / 8f),
+                                color = accent,
+                            )
+                        }
                     }
                     Spacer(modifier = Modifier.height(10.dp))
                     SparklineChart(
@@ -169,8 +171,8 @@ fun EthernetScreen(
                 MetricBadge("التنزيل", formatBytes(telemetry.totalRxBytes), accent, Modifier.weight(1f))
                 MetricBadge("الرفع", formatBytes(telemetry.totalTxBytes), MaterialTheme.colorScheme.primary, Modifier.weight(1f))
                 MetricBadge(
-                    "Ping",
-                    telemetry.lastPingMs?.let { "${it} ms" } ?: "--",
+                    "الاستجابة",
+                    telemetry.lastPingMs?.let { "${it} ms" } ?: "—",
                     MaterialTheme.colorScheme.tertiary,
                     Modifier.weight(1f),
                 )
@@ -233,30 +235,22 @@ fun EthernetScreen(
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                MonoText(
-                                    text = "${iface.name}${if (iface.isUsbLike) "  [USB]" else ""}",
+                                Text(
+                                    text = if (iface.isUsbLike) "اتصال USB" else iface.name,
+                                    style = MaterialTheme.typography.titleSmall,
                                     color = if (iface.isUsbLike) accent else MaterialTheme.colorScheme.onSurface,
                                 )
-                                MonoText(text = "MTU ${iface.mtu}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    text = if (iface.isUsbLike) "نشط عبر الكابل" else "نشط",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
-                            if (iface.ipv4 != null) MonoText("IPv4: ${iface.ipv4}", color = MaterialTheme.colorScheme.primary)
-                            if (iface.ipv6 != null) MonoText("IPv6: ${iface.ipv6}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (iface.ipv4 != null) MonoText(iface.ipv4, color = MaterialTheme.colorScheme.primary)
                         }
                     }
-                }
-            }
-
-            // Target IP / DNS Preset Reference Card
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("ملف الشبكة المحفوظ", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
-                    MonoText("MODE: ${settings.ipMode}  •  IP: ${settings.staticIp}", color = accent)
-                    MonoText("GW: ${settings.gateway}  •  DNS: ${settings.dnsPrimary}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

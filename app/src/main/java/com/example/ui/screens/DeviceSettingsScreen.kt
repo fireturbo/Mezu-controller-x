@@ -111,7 +111,7 @@ fun DeviceSettingsScreen(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text("إعدادات ${type.titleAr}", style = MaterialTheme.typography.titleMedium)
-                    MonoText(type.shortBadge, color = accent)
+                    Text(type.subtitleAr, style = MaterialTheme.typography.bodySmall, color = accent, maxLines = 1)
                 }
                 IconButton(onClick = onReset, modifier = Modifier.testTag("settings_reset_button")) {
                     Icon(Icons.Rounded.RestartAlt, contentDescription = "استعادة الافتراضي", tint = MaterialTheme.colorScheme.onSurfaceVariant)

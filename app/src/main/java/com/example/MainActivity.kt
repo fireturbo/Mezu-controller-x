@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CastConnected
+import androidx.compose.material.icons.rounded.FolderCopy
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.SportsEsports
@@ -52,8 +53,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.PeripheralType
 import com.example.ui.screens.AppearanceScreen
 import com.example.ui.screens.DeviceSettingsScreen
+import com.example.files.FileBridgeViewModel
 import com.example.ui.screens.DisplayScreen
 import com.example.ui.screens.EthernetScreen
+import com.example.ui.screens.FilesScreen
 import com.example.ui.screens.HubScreen
 import com.example.ui.screens.KeyboardScreen
 import com.example.ui.screens.MouseScreen
@@ -71,6 +74,7 @@ import com.pavi2410.appupdater.UpdateState
 
 private sealed interface AppDestination {
     data object Hub : AppDestination
+    data object Files : AppDestination
     data object Setup : AppDestination
     data object Appearance : AppDestination
     data object Updates : AppDestination
@@ -81,12 +85,14 @@ private sealed interface AppDestination {
 private enum class TopTab(val labelAr: String, val icon: ImageVector) {
     DEVICES("الأجهزة", Icons.Rounded.GridView),
     CONTROLLERS("التحكم", Icons.Rounded.SportsEsports),
-    MEDIA_NET("الشاشة والشبكة", Icons.Rounded.CastConnected),
+    MEDIA_NET("الشاشة", Icons.Rounded.CastConnected),
+    FILES("الملفات", Icons.Rounded.FolderCopy),
     SETUP("الربط", Icons.Rounded.Usb),
 }
 
 class MainActivity : ComponentActivity() {
     private val viewModel: UsbHubViewModel by viewModels()
+    private val fileBridgeViewModel: FileBridgeViewModel by viewModels()
     private val openUpdatesSignal = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -99,6 +105,7 @@ class MainActivity : ComponentActivity() {
             UsbHubTheme(appearance = state.appearance) {
                 UsbHubApp(
                     viewModel = viewModel,
+                    fileBridgeViewModel = fileBridgeViewModel,
                     openUpdatesRequest = openUpdates,
                     onConsumeOpenUpdates = { openUpdatesSignal.value = false },
                 )
@@ -123,6 +130,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun UsbHubApp(
     viewModel: UsbHubViewModel,
+    fileBridgeViewModel: FileBridgeViewModel,
     openUpdatesRequest: Boolean,
     onConsumeOpenUpdates: () -> Unit,
 ) {
@@ -132,7 +140,6 @@ private fun UsbHubApp(
     val displaySize by viewModel.displayFrameSize.collectAsStateWithLifecycle()
     val installerRunning by viewModel.installerRunning.collectAsStateWithLifecycle()
     val installerDownloads by viewModel.installerDownloads.collectAsStateWithLifecycle()
-    val updateConfig by viewModel.updateConfig.collectAsStateWithLifecycle()
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
     val hasUnseenUpdate by viewModel.hasUnseenUpdate.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -171,6 +178,10 @@ private fun UsbHubApp(
         destination = when (val cur = destination) {
             is AppDestination.Settings -> AppDestination.Controller(cur.type)
             is AppDestination.Controller -> AppDestination.Hub
+            AppDestination.Files -> {
+                activeTab = TopTab.DEVICES
+                AppDestination.Hub
+            }
             AppDestination.Appearance -> AppDestination.Hub
             AppDestination.Updates -> AppDestination.Hub
             is AppDestination.Setup -> {
@@ -202,6 +213,7 @@ private fun UsbHubApp(
                     )
                 ) state.activePeripheral else PeripheralType.DISPLAY
             )
+            TopTab.FILES -> AppDestination.Files
             TopTab.SETUP -> AppDestination.Setup
         }
     }
@@ -334,19 +346,19 @@ private fun UsbHubApp(
                         )
 
                         AppDestination.Updates -> UpdatesScreen(
-                            config = updateConfig,
                             updateState = updateState,
                             onCheckForUpdates = viewModel::checkForUpdates,
                             onDownloadUpdate = viewModel::downloadAppUpdate,
                             onInstallUpdate = viewModel::installAppUpdate,
-                            onSaveRepository = viewModel::saveUpdateRepository,
-                            onToggleAutoCheck = viewModel::setUpdateAutoCheck,
-                            onToggleAutoInstall = viewModel::setUpdateAutoInstall,
                             onResumePendingInstall = viewModel::retryPendingUpdateInstall,
-                            onTogglePreReleases = viewModel::setUpdatePreReleases,
-                            onOpenNotificationSettings = viewModel::openNotificationSettings,
                             onMarkViewed = viewModel::markUpdatesViewed,
                             onBack = { destination = AppDestination.Hub },
+                        )
+
+                        AppDestination.Files -> FilesScreen(
+                            viewModel = fileBridgeViewModel,
+                            isUsbCablePlugged = state.hardware.isUsbCablePlugged,
+                            onNotify = viewModel::notifyToast,
                         )
 
                         AppDestination.Setup -> UsbSetupScreen(

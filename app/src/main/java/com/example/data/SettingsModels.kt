@@ -32,7 +32,7 @@ data class MouseSettings(
         put("gyroSensitivity", gyroSensitivity.toDouble())
     }.toString()
 
-    override fun summaryBadge(): String = "$dpi DPI • ${pollingRateHz}Hz"
+    override fun summaryBadge(): String = if (gyroAirMouse) "هوائية" else "لوحة لمس"
 
     companion object {
         fun fromJson(raw: String): MouseSettings = runCatching {
@@ -78,7 +78,11 @@ data class KeyboardSettings(
         put("syncLockLeds", syncLockLeds)
     }.toString()
 
-    override fun summaryBadge(): String = "$layout • ${repeatRateHz} cps"
+    override fun summaryBadge(): String = when (layout.uppercase()) {
+        "AR" -> "عربي"
+        "EN" -> "إنجليزي"
+        else -> "عربي وإنجليزي"
+    }
 
     companion object {
         fun fromJson(raw: String): KeyboardSettings = runCatching {
@@ -128,7 +132,7 @@ data class PlayStationSettings(
         put("visualSkin", visualSkin)
     }.toString()
 
-    override fun summaryBadge(): String = "$usbProfile • ${pollingRateHz}Hz"
+    override fun summaryBadge(): String = if (gyroAimEnabled) "مع جيروسكوب" else "جاهز للعب"
 
     companion object {
         fun fromJson(raw: String): PlayStationSettings = runCatching {
@@ -180,7 +184,7 @@ data class XboxSettings(
         put("visualSkin", visualSkin)
     }.toString()
 
-    override fun summaryBadge(): String = "$usbProfile • ${pollingRateHz}Hz"
+    override fun summaryBadge(): String = if (hairTriggerEnabled) "زنادات سريعة" else "جاهز للعب"
 
     companion object {
         fun fromJson(raw: String): XboxSettings = runCatching {
@@ -232,7 +236,7 @@ data class DisplaySettings(
         put("fillScreen", fillScreen)
     }.toString()
 
-    override fun summaryBadge(): String = "$resolution • ${targetFps}fps"
+    override fun summaryBadge(): String = if (displayMode == "إضافية") "شاشة إضافية" else "انعكاس الشاشة"
 
     companion object {
         fun fromJson(raw: String): DisplaySettings = runCatching {
@@ -282,7 +286,7 @@ data class WebcamSettings(
         put("streamPort", streamPort)
     }.toString()
 
-    override fun summaryBadge(): String = "$resolution • ${targetFps}fps"
+    override fun summaryBadge(): String = if (useFrontCamera) "كاميرا أمامية" else "كاميرا خلفية"
 
     companion object {
         fun fromJson(raw: String): WebcamSettings = runCatching {
@@ -327,7 +331,7 @@ data class EthernetSettings(
         put("autoPromptTethering", autoPromptTethering)
     }.toString()
 
-    override fun summaryBadge(): String = "$protocol • MTU $mtu"
+    override fun summaryBadge(): String = "اتصال مباشر"
 
     companion object {
         fun fromJson(raw: String): EthernetSettings = runCatching {

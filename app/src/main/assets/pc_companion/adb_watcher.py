@@ -12,9 +12,13 @@ import time
 from dataclasses import dataclass
 from typing import Callable, List, Optional
 
+import json
+import urllib.request
+
 from driver_manager import get_adb_executable
 
 USB_PORTS = (28900, 28901, 28902, 28903)
+FILE_BRIDGE_PORT = 28904
 
 
 @dataclass
@@ -82,7 +86,53 @@ def forward_ports_for_device(serial: str, log_fn: Callable[[str], None]) -> bool
             log_fn(f"[ADB] خطأ منفذ {port}: {exc}")
     if ok_all:
         log_fn(f"[ADB] تم فتح أنفاق USB للجهاز ({serial or 'الافتراضي'}) على المنافذ 28900..28903.")
-    return ok_all
+    # Reverse tunnel routes Android's 127.0.0.1:28904 -> PC's 127.0.0.1:28904
+    rev_ok = reverse_file_bridge_port(serial, log_fn, port=FILE_BRIDGE_PORT)
+    return ok_all and rev_ok
+
+
+def reverse_file_bridge_port(
+    serial: str,
+    log_fn: Callable[[str], None],
+    port: int = FILE_BRIDGE_PORT,
+) -> bool:
+    """
+    Creates `adb reverse tcp:<port> tcp:<port>` so the Android phone can reach
+    the PC Companion File & Media Bridge listening on 127.0.0.1:<port>.
+    """
+    adb = get_adb_executable()
+    try:
+        cmd = (
+            [adb, "-s", serial, "reverse", f"tcp:{port}", f"tcp:{port}"]
+            if serial
+            else [adb, "reverse", f"tcp:{port}", f"tcp:{port}"]
+        )
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
+        if res.returncode == 0:
+            log_fn(f"[ADB] تم تفعيل نفق الملفات العكسي (adb reverse tcp:{port} tcp:{port}) للجهاز ({serial or 'الافتراضي'}) ✓")
+            return True
+        err = (res.stderr or res.stdout).strip()
+        log_fn(f"[ADB] تعذر تفعيل نفق الملفات العكسي ({port}): {err}")
+        return False
+    except FileNotFoundError:
+        log_fn("[ADB] أمر adb غير متوفر — تعذر تفعيل نفق الملفات.")
+        return False
+    except Exception as exc:
+        log_fn(f"[ADB] خطأ نفق الملفات ({port}): {exc}")
+        return False
+
+
+def check_file_bridge_health(port: int = FILE_BRIDGE_PORT, timeout: float = 1.5) -> bool:
+    """Checks the local File & Media Bridge health endpoint on 127.0.0.1."""
+    url = f"http://127.0.0.1:{int(port)}/api/v1/health"
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as resp:
+            if resp.status != 200:
+                return False
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+            return bool(data.get("ok"))
+    except Exception:
+        return False
 
 
 def is_phone_app_installed(serial: str, package_name: str) -> bool:

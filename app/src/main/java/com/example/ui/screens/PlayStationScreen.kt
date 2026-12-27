@@ -331,9 +331,12 @@ fun PlayStationScreen(
                         IconButton(onClick = { gyroEngine.stop(GYRO_OWNER_PS); onBack() }, modifier = Modifier.testTag("header_back_button")) {
                             Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "رجوع", tint = Color.White, modifier = Modifier.size(18.dp))
                         }
-                        MonoText(
-                            text = "${settings.usbProfile.uppercase()} • ${connectionState.labelAr}",
+                        Text(
+                            text = connectionState.labelAr,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = lightbarColor,
+                            modifier = Modifier.padding(horizontal = 6.dp),
+                            maxLines = 1,
                         )
                         if (gyroEngine.isAvailable) {
                             IconButton(onClick = ::toggleGyro, modifier = Modifier.testTag("ps_gyro_toggle")) {
@@ -420,7 +423,7 @@ fun PlayStationScreen(
                                 size = stickSize,
                                 onMove = { x, y -> lx = x; ly = y; dispatch() },
                             )
-                            SmallHoldPill("L3 CLK", (buttonsMask and (1 shl 10)) != 0, lightbarColor, "ps_l3_clk") { setBit(1 shl 10, it) }
+                            SmallHoldPill("L3", (buttonsMask and (1 shl 10)) != 0, lightbarColor, "ps_l3_clk") { setBit(1 shl 10, it) }
                         }
                     }
 
@@ -493,12 +496,11 @@ fun PlayStationScreen(
                                     drawCircle(color = glow, radius = 7f, center = Offset(touchX * size.width, touchY * size.height))
                                 }
                             }
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                MonoText("TOUCHPAD", color = lightbarColor.copy(alpha = 0.7f))
-                                if (touchActive) {
-                                    MonoText("${(touchX * 100).toInt()}%, ${(touchY * 100).toInt()}%", color = Color.White)
-                                }
-                            }
+                            Text(
+                                text = "لوحة اللمس",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = lightbarColor.copy(alpha = if (touchActive) 1f else 0.72f),
+                            )
                         }
 
                         // PS Home Button + Telemetry line
@@ -528,10 +530,6 @@ fun PlayStationScreen(
                             ) {
                                 Text("PS", fontWeight = FontWeight.Bold, color = lightbarColor, fontSize = 15.sp)
                             }
-                            MonoText(
-                                text = "G %.1f,%.1f • ${settings.pollingRateHz}Hz".format(gyroX, gyroY),
-                                color = Color(0xFF64748B),
-                            )
                         }
                     }
 
@@ -572,7 +570,7 @@ fun PlayStationScreen(
                                 size = stickSize,
                                 onMove = { x, y -> rx = x; ry = y; dispatch() },
                             )
-                            SmallHoldPill("R3 CLK", (buttonsMask and (1 shl 11)) != 0, lightbarColor, "ps_r3_clk") { setBit(1 shl 11, it) }
+                            SmallHoldPill("R3", (buttonsMask and (1 shl 11)) != 0, lightbarColor, "ps_r3_clk") { setBit(1 shl 11, it) }
                         }
                     }
                 }

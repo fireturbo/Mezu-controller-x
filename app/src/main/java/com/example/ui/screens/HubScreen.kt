@@ -321,15 +321,9 @@ fun HubScreen(
                             modifier = Modifier.weight(1f),
                         )
                         MetricBadge(
-                            label = "حالة الجسر",
+                            label = "حالة الاتصال",
                             value = if (state.connectionState.name == "CONNECTED" || state.connectionState.name == "ROOT_ACTIVE") "متصل" else "جاهز",
                             accent = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.weight(1f),
-                        )
-                        MetricBadge(
-                            label = "منفذ الجسر",
-                            value = ":28900",
-                            accent = MaterialTheme.colorScheme.tertiary,
                             modifier = Modifier.weight(1f),
                         )
                     }

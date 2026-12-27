@@ -426,7 +426,7 @@ class UsbHubViewModel(application: Application) : AndroidViewModel(application) 
         val monitorMode = if (ds.displayMode == "إضافية") 1 else 0
         usbServer.sendHidPacket(HidProtocol.encodeDisplayConfig(w, h, ds.targetFps.coerceIn(10, 60), quality, monitorMode))
         val modeLabel = if (monitorMode == 1) "شاشة إضافية" else "انعكاس الشاشة"
-        notifyToast("تم إرسال إعدادات البث ($modeLabel • ${w}x${h} @ ${ds.targetFps}fps)")
+        notifyToast("تم تطبيق وضع $modeLabel")
     }
 
     fun toggleInstallerServer() {

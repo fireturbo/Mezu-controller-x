@@ -68,6 +68,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -151,7 +152,7 @@ fun DisplayScreen(
     var displayMode by remember(settings.displayMode) { mutableStateOf(settings.displayMode) }
     var fillScreen by remember(settings.fillScreen) { mutableStateOf(settings.fillScreen) }
     var touchEnabled by remember { mutableStateOf(true) }
-    var lastTouchLabel by remember { mutableStateOf("--") }
+    var lastTouchLabel by remember { mutableStateOf("جاهز") }
 
     // Exit fullscreen cleanly on system Back before leaving the screen
     BackHandler(enabled = isFullscreen) {
@@ -302,7 +303,7 @@ fun DisplayScreen(
                             val n = normFor(startPos)
                             if (n != null) {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                lastTouchLabel = "يمين ${(n.first * 100).toInt()}%, ${(n.second * 100).toInt()}%"
+                                lastTouchLabel = "ضغطة يمين"
                                 currentSendTouch(TOUCH_RIGHT_CLICK, n.first, n.second)
                             }
                         }
@@ -311,7 +312,7 @@ fun DisplayScreen(
                             val n = normFor(change.position)
                             if (n != null) {
                                 lastNorm = n
-                                lastTouchLabel = "${(n.first * 100).toInt()}%, ${(n.second * 100).toInt()}%"
+                                lastTouchLabel = "سحب"
                                 currentSendTouch(TOUCH_MOVE, n.first, n.second)
                             }
                             change.consume()
@@ -331,12 +332,12 @@ fun DisplayScreen(
                             val isDoubleTap = (now - lastTapTime) < 320L && (startPos - lastTapPos).getDistance() < 64f
                             if (isDoubleTap) {
                                 lastTapTime = 0L
-                                lastTouchLabel = "مزدوج ${(n.first * 100).toInt()}%, ${(n.second * 100).toInt()}%"
+                                lastTouchLabel = "نقرتان"
                                 currentSendTouch(TOUCH_DOUBLE_CLICK, n.first, n.second)
                             } else {
                                 lastTapTime = now
                                 lastTapPos = startPos
-                                lastTouchLabel = "${(n.first * 100).toInt()}%, ${(n.second * 100).toInt()}%"
+                                lastTouchLabel = "لمسة"
                                 currentSendTouch(TOUCH_LEFT_DOWN, n.first, n.second)
                                 currentSendTouch(TOUCH_LEFT_UP, n.first, n.second)
                             }
@@ -530,7 +531,7 @@ fun DisplayScreen(
                 FilterChip(
                     selected = fillScreen,
                     onClick = ::toggleFillScreen,
-                    label = { Text(if (fillScreen) "ملء (Crop)" else "احتواء (Fit)") },
+                    label = { Text(if (fillScreen) "ملء الشاشة" else "احتواء كامل") },
                     leadingIcon = {
                         Icon(
                             if (fillScreen) Icons.Rounded.FitScreen else Icons.Rounded.AspectRatio,
@@ -572,9 +573,23 @@ fun DisplayScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                MetricBadge("البث", if (liveFps > 0) "${liveFps}fps" else ":${settings.port}", accent, Modifier.weight(1f))
-                MetricBadge("آخر لمسة", lastTouchLabel, MaterialTheme.colorScheme.primary, Modifier.weight(1f))
-                MetricBadge("الدقة", liveFrameSize.ifBlank { settings.resolution }, MaterialTheme.colorScheme.secondary, Modifier.weight(1f))
+                MetricBadge(
+                    "الحالة",
+                    when {
+                        liveFps > 0 -> "يعرض الآن"
+                        serverRunning -> "بانتظار البث"
+                        else -> "متوقف"
+                    },
+                    accent,
+                    Modifier.weight(1f),
+                )
+                MetricBadge("آخر تفاعل", lastTouchLabel, MaterialTheme.colorScheme.primary, Modifier.weight(1f))
+                MetricBadge(
+                    "الوضع",
+                    if (displayMode == "إضافية") "شاشة إضافية" else "انعكاس",
+                    MaterialTheme.colorScheme.secondary,
+                    Modifier.weight(1f),
+                )
             }
 
             // Action Controls
@@ -611,7 +626,7 @@ fun DisplayScreen(
                     onClick = {
                         onSendTouch(TOUCH_LEFT_DOWN, 0.5f, 0.5f)
                         onSendTouch(TOUCH_LEFT_UP, 0.5f, 0.5f)
-                        lastTouchLabel = "50%, 50%"
+                        lastTouchLabel = "اختبار لمس"
                     },
                     modifier = Modifier.height(52.dp).testTag("display_ping_touch"),
                 ) {
@@ -634,9 +649,10 @@ fun DisplayScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    MonoText(
-                        if (displayMode == "إضافية") "Extended • ${liveBitrateMbps.let { if (it > 0f) "%.1f Mbps".format(it) else ":${settings.port}" }}"
+                    Text(
+                        if (displayMode == "إضافية") "وضع الشاشة الإضافية مفعّل"
                         else "نقرة / مطوّلة يمين / إصبعان تمرير",
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                         color = accent,
                     )
                 }
@@ -685,8 +701,6 @@ private fun DisplayViewportContent(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
-            Spacer(modifier = Modifier.height(8.dp))
-            MonoText("TCP :$port", color = accent)
         }
     }
 }

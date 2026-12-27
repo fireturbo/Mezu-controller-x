@@ -29,9 +29,9 @@ enum class PeripheralType(
 ) {
     MOUSE(
         id = "MOUSE",
-        titleAr = "فأرة USB",
-        subtitleAr = "لوحة لمس دقيقة وفأرة هوائية بالجيروسكوب",
-        shortBadge = "HID • 0x01",
+        titleAr = "الفأرة",
+        subtitleAr = "لوحة لمس دقيقة وفأرة هوائية",
+        shortBadge = "فأرة",
         accent = AccentMouse,
         icon = Icons.Rounded.Mouse,
         hidUsageCode = 0x01,
@@ -40,8 +40,8 @@ enum class PeripheralType(
     KEYBOARD(
         id = "KEYBOARD",
         titleAr = "لوحة مفاتيح",
-        subtitleAr = "تخطيط كامل عربي/إنجليزي وماكرو مخصص",
-        shortBadge = "HID • 0x02",
+        subtitleAr = "كتابة عربية وإنجليزية مع اختصارات جاهزة",
+        shortBadge = "كيبورد",
         accent = AccentKeyboard,
         icon = Icons.Rounded.Keyboard,
         hidUsageCode = 0x02,
@@ -50,8 +50,8 @@ enum class PeripheralType(
     PLAYSTATION(
         id = "PLAYSTATION",
         titleAr = "ذراع بلايستيشن",
-        subtitleAr = "DualSense مع جيروسكوب ولوحة لمس وLightbar",
-        shortBadge = "DS5 • 0x03",
+        subtitleAr = "تحكم كامل مع جيروسكوب ولوحة لمس",
+        shortBadge = "بلايستيشن",
         accent = AccentPlayStation,
         icon = Icons.Rounded.SportsEsports,
         hidUsageCode = 0x03,
@@ -60,8 +60,8 @@ enum class PeripheralType(
     XBOX(
         id = "XBOX",
         titleAr = "ذراع Xbox",
-        subtitleAr = "Xbox Series مع زنادات متدرجة ومجاديف P1–P4",
-        shortBadge = "XIN • 0x04",
+        subtitleAr = "تحكم كامل مع زنادات ومجاديف خلفية",
+        shortBadge = "إكس بوكس",
         accent = AccentXbox,
         icon = Icons.Rounded.SportsEsports,
         hidUsageCode = 0x04,
@@ -70,8 +70,8 @@ enum class PeripheralType(
     DISPLAY(
         id = "DISPLAY",
         titleAr = "شاشة خارجية",
-        subtitleAr = "استقبال شاشة الكمبيوتر عبر USB مع تمرير اللمس",
-        shortBadge = "DISP • 28902",
+        subtitleAr = "عرض شاشة الكمبيوتر والتحكم بها باللمس",
+        shortBadge = "شاشة",
         accent = AccentDisplay,
         icon = Icons.Rounded.CastConnected,
         hidUsageCode = 0x06,
@@ -80,8 +80,8 @@ enum class PeripheralType(
     WEBCAM(
         id = "WEBCAM",
         titleAr = "كاميرا ويب",
-        subtitleAr = "بث CameraX MJPEG عبر USB أو وضع UVC المدمج",
-        shortBadge = "UVC • 28901",
+        subtitleAr = "استخدام كاميرا الهاتف ككاميرا للكمبيوتر",
+        shortBadge = "كاميرا",
         accent = AccentWebcam,
         icon = Icons.Rounded.Videocam,
         hidUsageCode = 0x05,
@@ -89,9 +89,9 @@ enum class PeripheralType(
     ),
     ETHERNET(
         id = "ETHERNET",
-        titleAr = "كابل إيثرنت",
-        subtitleAr = "مراقبة شبكة USB الحقيقية وتقييد RNDIS/NCM",
-        shortBadge = "NET • USB0",
+        titleAr = "شبكة USB",
+        subtitleAr = "مشاركة الإنترنت ومراقبة الاتصال",
+        shortBadge = "شبكة",
         accent = AccentEthernet,
         icon = Icons.Rounded.SettingsEthernet,
         hidUsageCode = 0x07,
@@ -105,19 +105,19 @@ enum class PeripheralType(
 
 enum class TransportMode(val labelAr: String, val subtitleAr: String) {
     USB_BRIDGE(
-        labelAr = "جسر USB (بدون روت)",
-        subtitleAr = "يعمل عبر كابل USB باستخدام ADB TCP أو USB Tethering مع مستقبل خفيف للكمبيوتر",
+        labelAr = "كابل USB (بدون روت)",
+        subtitleAr = "يعمل مباشرة مع برنامج الكمبيوتر عبر الكابل",
     ),
     CONFIGFS_ROOT(
-        labelAr = "ConfigFS مباشر (روت)",
-        subtitleAr = "يعرّف الهاتف مباشرةً في نواة لينكس كجهاز HID عبر /dev/hidg*",
+        labelAr = "وضع مباشر (روت)",
+        subtitleAr = "يعرّف الهاتف مباشرةً كجهاز متصل بالكمبيوتر",
     ),
 }
 
 enum class ConnectionState(val labelAr: String) {
     DISCONNECTED("غير متصل"),
-    LISTENING("بانتظار مستقبل PC"),
-    CONNECTED("متصل عبر USB"),
-    ROOT_ACTIVE("عتاد ConfigFS نشط"),
+    LISTENING("بانتظار الكمبيوتر"),
+    CONNECTED("متصل"),
+    ROOT_ACTIVE("متصل مباشر"),
     ERROR("خطأ في الربط"),
 }

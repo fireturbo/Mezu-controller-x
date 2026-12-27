@@ -100,6 +100,14 @@ class WebcamSettings:
 
 
 @dataclass
+class FileBridgeSettings:
+    enabled: bool = True
+    port: int = 28904
+    max_upload_mb: int = 2048
+    allow_overwrite: bool = False
+
+
+@dataclass
 class AppConfig:
     general: GeneralSettings = field(default_factory=GeneralSettings)
     mouse: MouseSettings = field(default_factory=MouseSettings)
@@ -108,6 +116,7 @@ class AppConfig:
     xbox: GamepadSettings = field(default_factory=GamepadSettings)
     display: DisplaySettings = field(default_factory=DisplaySettings)
     webcam: WebcamSettings = field(default_factory=WebcamSettings)
+    file_bridge: FileBridgeSettings = field(default_factory=FileBridgeSettings)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -129,6 +138,7 @@ class AppConfig:
             xbox=load_dc(GamepadSettings, "xbox"),
             display=load_dc(DisplaySettings, "display"),
             webcam=load_dc(WebcamSettings, "webcam"),
+            file_bridge=load_dc(FileBridgeSettings, "file_bridge"),
         )
 
 

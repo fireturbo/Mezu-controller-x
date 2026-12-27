@@ -48,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
@@ -219,9 +220,10 @@ fun UsbSetupScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("بوابة التثبيت التلقائي للكمبيوتر (:28903)", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                    MonoText(
-                        text = if (installerRunning) "ACTIVE" else "OFF",
+                    Text("بوابة التثبيت التلقائي للكمبيوتر", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                    Text(
+                        text = if (installerRunning) "نشط" else "متوقف",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                         color = if (installerRunning) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -308,7 +310,7 @@ fun UsbSetupScreen(
                 )
                 CodeSnippetCard(
                     title = "2. فتح أنفاق USB على الكمبيوتر (ADB)",
-                    subtitle = "يفتح منافذ التحكم (28900) والكاميرا (28901) وبث الشاشة (28902).",
+                    subtitle = "يفتح منافذ التحكم (28900) والكاميرا (28901) وبث الشاشة (28902) ونفق جسر الملفات العكسي (28904).",
                     code = PcReceiverScript.ADB_FORWARD_CMD,
                     copyTag = "setup_copy_adb",
                     onCopy = { copyText("أمر ADB", PcReceiverScript.ADB_FORWARD_CMD) },

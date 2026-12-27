@@ -3,7 +3,7 @@ package com.example.usb
 /** Ready-to-copy and shareable PC Companion commands and Python script matching pc_companion/usb_hub_pc.py. */
 object PcReceiverScript {
     const val ADB_FORWARD_CMD =
-        "adb forward tcp:28900 tcp:28900 && adb forward tcp:28901 tcp:28901 && adb forward tcp:28902 tcp:28902 && adb forward tcp:28903 tcp:28903"
+        "adb forward tcp:28900 tcp:28900 && adb forward tcp:28901 tcp:28901 && adb forward tcp:28902 tcp:28902 && adb forward tcp:28903 tcp:28903 && adb reverse tcp:28904 tcp:28904"
 
     const val INSTALLER_PORT_URL = "http://127.0.0.1:28903/"
 

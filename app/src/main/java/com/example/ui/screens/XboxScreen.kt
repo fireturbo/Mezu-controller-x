@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material3.MaterialTheme
 import com.example.data.ConnectionState
 import com.example.data.MacroItemEntity
 import com.example.data.PeripheralType
@@ -256,9 +257,12 @@ fun XboxScreen(
                         IconButton(onClick = onBack, modifier = Modifier.testTag("header_back_button")) {
                             Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "رجوع", tint = Color.White, modifier = Modifier.size(18.dp))
                         }
-                        MonoText(
-                            text = "${settings.usbProfile.uppercase()} • ${connectionState.labelAr}",
+                        Text(
+                            text = connectionState.labelAr,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = accent,
+                            modifier = Modifier.padding(horizontal = 6.dp),
+                            maxLines = 1,
                         )
                         IconButton(onClick = ::toggleSkin, modifier = Modifier.testTag("xbox_switch_skin_button")) {
                             Icon(Icons.Rounded.Palette, contentDescription = "تبديل التصميم", tint = accent, modifier = Modifier.size(18.dp))
@@ -398,10 +402,6 @@ fun XboxScreen(
                             }
                         }
 
-                        MonoText(
-                            text = "${if (settings.hairTriggerEnabled) "HAIR" else "ANALOG"} • ${settings.pollingRateHz}Hz",
-                            color = Color(0xFF6B8A7A),
-                        )
                     }
 
                     // RIGHT WING (Offset!): Colored ABXY Diamond UPPER-RIGHT + RS Stick LOWER-INNER

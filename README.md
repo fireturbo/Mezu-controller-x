@@ -67,8 +67,71 @@ python3 usb_hub_pc.py --cli
 | `28901` | بث MJPEG للكاميرا عبر منفذ محلي |
 | `28902` | بث الشاشة واستقبال اللمس |
 | `28903` | بوابة تنزيل وتثبيت مرفق الكمبيوتر |
+| `28904` | **File & Media Bridge** — استعراض الملفات ونقلها وبث الوسائط (نفق عكسي `adb reverse`) |
 
 بعد الاتصال افتح تطبيق Android واختر الجهاز المطلوب من واجهة التطبيق. يحاول المرفق اكتشاف الهاتف وطلب فتح التطبيق تلقائياً عند تشغيله.
+
+## ميزة File & Media Bridge (الملفات والوسائط)
+
+تتيح ميزة **File & Media Bridge** استعراض وحدات التخزين على الكمبيوتر، الدخول إلى المجلدات، رفع الملفات من الهاتف، تنزيل الملفات إلى الهاتف، وتشغيل الوسائط والكتب مباشرة عبر كابل USB دون Wi-Fi أو خوادم خارجية.
+
+### كيف يعمل النفق على المنفذ `28904`
+
+- يعمل خادم Python (`pc_companion/file_bridge_server.py`) محلياً فقط على **`127.0.0.1:28904`**.
+- ولأن الخادم يعمل على **الكمبيوتر** بينما يتصل به **الهاتف** على `http://127.0.0.1:28904`، يقوم `adb_watcher.py` تلقائياً بإنشاء نفق عكسي:
+
+```bash
+adb reverse tcp:28904 tcp:28904
+```
+
+*(تجنّب تشغيل `adb forward tcp:28904 tcp:28904` أثناء عمل الخادم لأن ذلك يسبب تعارض ربط المنفذ على الكمبيوتر).*
+
+### نقاط API الرئيسية
+
+| المسار | الوصف |
+|---|---|
+| `GET /api/v1/health` | حالة الخادم والإصدار وعدد وحدات التخزين |
+| `GET /api/v1/drives` | قائمة الأقراص المثبتة مع المساحة الحرة والكاملة ونظام الملفات |
+| `GET /api/v1/list?path=...` | محتويات المجلد مع دعم `sort` (`name`/`size`/`modified`) و`order` و`filter` |
+| `GET /api/v1/stat?path=...` | معلومات ملف أو مجلد محدد |
+| `GET /api/v1/download?path=...` | تنزيل وبث الملف مع دعم كامل لـ **HTTP Range** (`206 Partial Content`) |
+| `POST /api/v1/upload?path=...` | رفع `multipart/form-data` بالبث المباشر للقرص (`overwrite=false` افتراضياً ويعيد `409`) |
+| `POST /api/v1/mkdir?path=...` | إنشاء مجلد جديد داخل مسار مصرح به |
+
+### الوسائط المدعومة على الهاتف
+
+- **الفيديو والصوت:** تشغيل مباشر عبر **Media3 ExoPlayer** مع التقديم/التأخير (`±10 ث`) ودعم كامل لـ Range Requests وملء الشاشة للفيديو.
+- **الصور:** عرض وتكبير (Pinch-to-zoom) عبر **Coil**.
+- **PDF:** عرض الصفحات داخل التطبيق عبر `PdfRenderer`.
+- **TXT:** قارئ نصوص مدمج مع التحكم بحجم الخط.
+- **EPUB / الصيغ الأخرى:** تجهيز آمن في الذاكرة المؤقتة وفتحه بتطبيق خارجي عبر `FileProvider`.
+
+### القيود الأمنية
+
+- يستمع الخادم على `127.0.0.1` فقط (لا يُفتح للشبكة المحلية أو الإنترنت) وبدون Wildcard CORS.
+- تطبيع صارم للمسارات (`realpath`) ومنع Path Traversal (`..`) واختراق الروابط الرمزية (symlink escape).
+- حظر مجلدات النظام الحساسة (`Windows`, `System32`, `Program Files`, `/etc`, `/proc`, `/sys`, `/root`, `/System`, ...) وملفات الأسرار والمفاتيح (`.env`, `.ssh`, `*.jks`, `*.keystore`, `settings.json`, ...).
+- بث الرفع مباشرة إلى ملف مؤقت على القرص مع فحص المساحة الحرة والحد الأقصى القابل للتكوين (`max_upload_mb` في `settings.json`).
+- عدم تسجيل محتوى الملفات أو المسارات الحساسة في السجلات.
+- لا يطلب تطبيق Android صلاحيات تخزين شاملة (`READ_MEDIA_*` / `READ_EXTERNAL_STORAGE`): يعتمد على **Storage Access Framework** للرفع و**MediaStore.Downloads** للتنزيل على Android 10+.
+
+### أوامر التشغيل والاختبار
+
+```bash
+# تشغيل اختبارات وحدة خادم الملفات (Python)
+python3 -m unittest discover -s pc_companion/tests -v
+
+# تشغيل خادم الملفات بشكل مستقل (اختياري)
+python3 pc_companion/file_bridge_server.py --port 28904
+
+# تشغيل اختبارات وحدة Android (Robolectric / JUnit)
+./gradlew :app:testDebugUnitTest
+```
+
+### ملاحظات التوافق
+
+- **Android:** متوافق مع Android 7.0+ (API 24–36). على Android 10+ لا يتطلب أي صلاحية تخزين للتنزيل أو الرفع؛ وعلى Android 7–9 يطلب `WRITE_EXTERNAL_STORAGE` عند الحفظ في التنزيلات فقط.
+- **Windows / Linux / macOS:** يعمل الخادم بمكتبة Python القياسية دون اعتماديات إلزامية، ويستفيد من `psutil` تلقائياً عند تثبيتها لاكتشاف أدق لوحدات التخزين.
 
 ## بناء تطبيق Android
 
@@ -119,9 +182,9 @@ Mezu-controller-x/
 
 ## التكنولوجيا
 
-- **Android:** Kotlin، Jetpack Compose، Coroutines، Room، CameraX.
+- **Android:** Kotlin، Jetpack Compose، Coroutines، Room، CameraX، OkHttp، Coil، Media3 ExoPlayer.
 - **الحاسوب:** Python، Tkinter، ADB، pynput، mss، OpenCV، Virtual Camera وvgamepad.
-- **النقل:** جسر USB عبر ADB على منافذ TCP محلية 28900–28903.
+- **النقل:** جسر USB عبر ADB على منافذ TCP محلية 28900–28904.
 - **البناء والتوزيع:** Gradle، Android SDK، GitHub Actions.
 
 ## الخصوصية والأمان

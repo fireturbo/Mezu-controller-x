@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Callable, Optional, Tuple
 
 APP_NAME = "Mezu Controller X"
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.1.1"
 DEFAULT_UPDATE_OWNER = "fireturbo"
 DEFAULT_UPDATE_REPO = "Mezu-controller-x"
 

@@ -125,7 +125,7 @@ fun MouseScreen(
 
     Column(modifier = modifier.fillMaxSize()) {
         PeripheralHeaderBar(
-            title = "فأرة USB / لوحة اللمس",
+            title = "الفأرة",
             accent = accent,
             connectionState = connectionState,
             onBack = {
@@ -153,7 +153,7 @@ fun MouseScreen(
                 FilterChip(
                     selected = airMouseActive,
                     onClick = { setAirMouse(!airMouseActive) },
-                    label = { Text(if (gyroEngine.isAvailable) "فأرة هوائية (Gyro)" else "لا يوجد جيروسكوب") },
+                    label = { Text(if (gyroEngine.isAvailable) "فأرة هوائية" else "لا يوجد جيروسكوب") },
                     leadingIcon = {
                         Icon(Icons.Rounded.ScreenRotation, contentDescription = null, modifier = Modifier.size(18.dp))
                     },
@@ -324,7 +324,7 @@ fun MouseScreen(
                 )
             }
 
-            // Back / Forward + live HID hex packet preview
+            // Back / Forward buttons
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -333,32 +333,17 @@ fun MouseScreen(
                 MouseButtonBox(
                     label = "السابق",
                     accent = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.width(84.dp).height(48.dp),
+                    modifier = Modifier.weight(1f).height(48.dp),
                     testTag = "mouse_back_btn",
                     onClick = { pulseClick(0x08) },
                 )
                 MouseButtonBox(
                     label = "التالي",
                     accent = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.width(84.dp).height(48.dp),
+                    modifier = Modifier.weight(1f).height(48.dp),
                     testTag = "mouse_forward_btn",
                     onClick = { pulseClick(0x10) },
                 )
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerLowest)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
-                        .padding(horizontal = 10.dp),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    MonoText(
-                        text = "PKT: $lastPacketHex",
-                        color = accent.copy(alpha = 0.85f),
-                    )
-                }
             }
         }
     }

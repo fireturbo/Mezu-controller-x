@@ -317,7 +317,12 @@ fun GlassDialHub(
                                 .border(1.dp, mode.accent.copy(alpha = 0.38f), RoundedCornerShape(50))
                                 .padding(horizontal = 10.dp, vertical = 5.dp),
                         ) {
-                            MonoText(text = summary, color = mode.accent)
+                            Text(
+                                text = summary,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = mode.accent,
+                                maxLines = 1,
+                            )
                         }
                         IconButton(
                             onClick = { onOpenSettings(mode) },
@@ -625,11 +630,6 @@ private fun GlassRotatingDial(
                 color = Color.White,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            MonoText(
-                text = "${selectedIndex + 1} / ${modes.size}",
-                color = accent,
             )
         }
     }

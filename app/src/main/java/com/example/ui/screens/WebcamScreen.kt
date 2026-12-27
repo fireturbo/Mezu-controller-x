@@ -62,6 +62,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -294,7 +295,11 @@ fun WebcamScreen(
                                 .background(accent.copy(alpha = 0.85f))
                                 .padding(horizontal = 10.dp, vertical = 4.dp),
                         ) {
-                            MonoText("LIVE MJPEG", color = Color.White)
+                            Text(
+                                text = "بث مباشر",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = Color.White,
+                            )
                         }
                     }
                 }
@@ -322,9 +327,14 @@ fun WebcamScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                MetricBadge("الإطارات المرسلة", "$framesStreamed", accent, Modifier.weight(1f))
-                MetricBadge("المشاهدون", "$viewerCount", MaterialTheme.colorScheme.primary, Modifier.weight(1f))
-                MetricBadge("الجودة", "${settings.jpegQuality}%", MaterialTheme.colorScheme.secondary, Modifier.weight(1f))
+                val qualityLabel = when {
+                    settings.jpegQuality >= 80 -> "عالية"
+                    settings.jpegQuality >= 55 -> "متوسطة"
+                    else -> "خفيفة"
+                }
+                MetricBadge("الحالة", if (serverRunning) "يبث الآن" else "متوقف", accent, Modifier.weight(1f))
+                MetricBadge("العدسة", if (settings.useFrontCamera) "أمامية" else "خلفية", MaterialTheme.colorScheme.primary, Modifier.weight(1f))
+                MetricBadge("الجودة", qualityLabel, MaterialTheme.colorScheme.secondary, Modifier.weight(1f))
             }
 
             // Primary Stream Actions
@@ -369,14 +379,13 @@ fun WebcamScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = if (EthernetMonitor.supportsNativeUvcWebcam()) {
-                                "كاميرا USB الأصلية (UVC) متاحة في النظام"
+                                "كاميرا USB الأصلية متاحة في إعدادات النظام"
                             } else {
-                                "بث عبر عنوان OBS: http://127.0.0.1:${settings.streamPort}/"
+                                "اضغط «إعداد USB» أو شغّل الكاميرا من برنامج الكمبيوتر"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
-                        MonoText("http://127.0.0.1:${settings.streamPort}/", color = accent)
                     }
                     OutlinedButton(onClick = { EthernetMonitor.openUsbPreferences(context) }) {
                         Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
