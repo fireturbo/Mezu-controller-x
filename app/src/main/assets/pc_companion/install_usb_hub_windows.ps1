@@ -71,6 +71,7 @@ $FilesToCopy = @(
     "driver_manager.py",
     "pc_updater.py",
     "virtual_display.py",
+    "file_bridge_server.py",
     "adb_watcher.py",
     "devices.py",
     "requirements.txt",

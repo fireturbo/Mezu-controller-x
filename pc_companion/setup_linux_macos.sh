@@ -27,7 +27,7 @@ if [[ -d "$SCRIPT_DIR/drivers/$OS_KEY" ]]; then
 fi
 
 # 2) نسخ جميع ملفات البرنامج
-for f in usb_hub_pc.py config.py driver_manager.py driver_bootstrapper.py pc_updater.py virtual_display.py adb_watcher.py devices.py cursor_rescue.py native_mouse.py background_helper.py requirements.txt README_AR.md app_icon.png app_icon_512.png app_icon.ico; do
+for f in usb_hub_pc.py config.py driver_manager.py driver_bootstrapper.py pc_updater.py virtual_display.py file_bridge_server.py adb_watcher.py devices.py cursor_rescue.py native_mouse.py background_helper.py requirements.txt README_AR.md app_icon.png app_icon_512.png app_icon.ico; do
   if [[ -f "$SCRIPT_DIR/$f" ]]; then
     cp -f "$SCRIPT_DIR/$f" "$INSTALL_DIR/$f"
   fi
