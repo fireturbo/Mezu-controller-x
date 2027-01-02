@@ -8,7 +8,7 @@ enum class DownloadTaskStatus(val labelAr: String) {
     QUEUED("في الانتظار"),
     PREPARING("جارٍ التجهيز"),
     DOWNLOADING("جارٍ التحميل"),
-    MERGING("جارٍ الدمج والتحويل"),
+    MERGING("جارٍ تجهيز الملف"),
     COMPLETED("مكتمل"),
     FAILED("فشل التحميل"),
     CANCELLED("تم الإلغاء"),

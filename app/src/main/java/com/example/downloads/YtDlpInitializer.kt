@@ -2,7 +2,6 @@ package com.example.downloads
 
 import android.content.Context
 import android.util.Log
-import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLException
 import kotlinx.coroutines.Dispatchers
@@ -11,8 +10,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
- * Thread-safe, off-main-thread initializer and updater for youtubedl-android (yt-dlp + FFmpeg).
- * Stage 1 foundation — safe to call multiple times from ViewModel or Foreground Service.
+ * Thread-safe, off-main-thread initializer and updater for youtubedl-android (yt-dlp).
+ * Safe to call multiple times from ViewModel or Foreground Service.
  */
 object YtDlpInitializer {
     private const val TAG = "YtDlpInitializer"
@@ -22,28 +21,14 @@ object YtDlpInitializer {
     var isInitialized: Boolean = false
         private set
 
-    @Volatile
-    var isFfmpegReady: Boolean = false
-        private set
-
     suspend fun ensureInitialized(context: Context): Result<Unit> = withContext(Dispatchers.IO) {
-        if (isInitialized && isFfmpegReady) return@withContext Result.success(Unit)
+        if (isInitialized) return@withContext Result.success(Unit)
         initMutex.withLock {
-            if (isInitialized && isFfmpegReady) return@withContext Result.success(Unit)
+            if (isInitialized) return@withContext Result.success(Unit)
             val appContext = context.applicationContext
             try {
-                if (!isInitialized) {
-                    YoutubeDL.getInstance().init(appContext)
-                    isInitialized = true
-                }
-                if (!isFfmpegReady) {
-                    runCatching {
-                        FFmpeg.getInstance().init(appContext)
-                        isFfmpegReady = true
-                    }.onFailure { err ->
-                        Log.w(TAG, "FFmpeg initialization failed", err)
-                    }
-                }
+                YoutubeDL.getInstance().init(appContext)
+                isInitialized = true
                 Result.success(Unit)
             } catch (e: YoutubeDLException) {
                 Log.e(TAG, "Failed to initialize YoutubeDL", e)

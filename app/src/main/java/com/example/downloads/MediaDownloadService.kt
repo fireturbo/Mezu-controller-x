@@ -156,7 +156,7 @@ class MediaDownloadService : Service() {
         val etaText = formatEtaAr(task.etaSeconds)
         val contentText = when (task.status) {
             DownloadTaskStatus.PREPARING -> "جارٍ تجهيز التحميل..."
-            DownloadTaskStatus.MERGING -> "جارٍ الدمج والتحويل عبر FFmpeg..."
+            DownloadTaskStatus.MERGING -> "جارٍ تجهيز الملف النهائي..."
             else -> listOf("$progressInt%", etaText).filter { it.isNotBlank() }.joinToString(" • ")
         }
 

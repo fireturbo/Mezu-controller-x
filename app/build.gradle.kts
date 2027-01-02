@@ -25,7 +25,8 @@ android {
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
     ndk {
-      abiFilters.addAll(setOf("x86", "x86_64", "armeabi-v7a", "arm64-v8a"))
+      // Keep arm64-v8a only to keep the Android APK compact (under 50 MB).
+      abiFilters.addAll(setOf("arm64-v8a"))
     }
   }
 
@@ -123,7 +124,8 @@ dependencies {
   implementation(libs.androidx.media3.exoplayer)
   implementation(libs.androidx.media3.ui)
   implementation(libs.youtubedl.android.library)
-  implementation(libs.youtubedl.android.ffmpeg)
+  // Removed ffmpeg module (~139 MB across ABIs) to keep the APK under 50 MB.
+  // implementation(libs.youtubedl.android.ffmpeg)
   // implementation(libs.converter.moshi)
   // implementation(libs.firebase.ai)
   // Uncomment to use Firestore:

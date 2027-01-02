@@ -373,7 +373,7 @@ fun HubScreen(
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = "تحميل الفيديو والصوت MP3 بجودات متعددة",
+                            text = "تحميل الفيديو والصوت بجودات متعددة",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

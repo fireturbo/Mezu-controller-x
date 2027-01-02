@@ -73,14 +73,22 @@ object MediaDownloadEngine {
         }
 
     fun buildFormatOptions(info: VideoInfo): List<DownloadFormatOption> {
-        val heightsFound = info.formats.orEmpty()
-            .filter { it.vcodec != null && it.vcodec != "none" && it.height >= 144 }
+        val allFormats = info.formats.orEmpty()
+        val progressiveFormats = allFormats.filter {
+            it.vcodec != null && it.vcodec != "none" &&
+                it.acodec != null && it.acodec != "none" &&
+                it.height >= 144
+        }
+        val sourceFormats = progressiveFormats.ifEmpty {
+            allFormats.filter { it.vcodec != null && it.vcodec != "none" && it.height >= 144 }
+        }
+        val heightsFound = sourceFormats
             .groupBy { it.height }
             .mapValues { (_, list) ->
                 list.maxOfOrNull { f -> if (f.fileSize > 0) f.fileSize else f.fileSizeApproximate } ?: 0L
             }
 
-        val preferredBuckets = listOf(2160, 1440, 1080, 720, 480, 360)
+        val preferredBuckets = listOf(1080, 720, 480, 360, 240)
         val availableHeights = heightsFound.keys
             .filter { it in preferredBuckets }
             .sortedDescending()
@@ -97,7 +105,7 @@ object MediaDownloadEngine {
                     DownloadFormatOption(
                         id = "video_$h",
                         labelAr = "فيديو $tag",
-                        formatSelector = "bestvideo[height<=$h][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=$h]+bestaudio/best[height<=$h]/best",
+                        formatSelector = "best[height<=$h][ext=mp4]/best[height<=$h]/best",
                         isAudioOnly = false,
                         height = h,
                         extension = "mp4",
@@ -106,12 +114,12 @@ object MediaDownloadEngine {
                 )
             }
         } else {
-            listOf(1080, 720, 480).forEach { h ->
+            listOf(720, 480, 360).forEach { h ->
                 options.add(
                     DownloadFormatOption(
                         id = "video_$h",
                         labelAr = "فيديو ${h}p",
-                        formatSelector = "bestvideo[height<=$h][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=$h]+bestaudio/best[height<=$h]/best",
+                        formatSelector = "best[height<=$h][ext=mp4]/best[height<=$h]/best",
                         isAudioOnly = false,
                         height = h,
                         extension = "mp4",
@@ -120,15 +128,15 @@ object MediaDownloadEngine {
             }
         }
 
-        // Always provide MP3 audio-only option powered by bundled FFmpeg
+        // Direct audio stream (M4A/AAC) — no FFmpeg transcoding required
         options.add(
             DownloadFormatOption(
-                id = "audio_mp3",
-                labelAr = "صوت فقط MP3",
-                formatSelector = "bestaudio/best",
+                id = "audio_m4a",
+                labelAr = "صوت فقط M4A",
+                formatSelector = "bestaudio[ext=m4a]/bestaudio/best",
                 isAudioOnly = true,
                 height = 0,
-                extension = "mp3",
+                extension = "m4a",
             )
         )
         return options
@@ -256,13 +264,6 @@ object MediaDownloadEngine {
                 addOption("--newline")
                 addOption("-f", task.formatSelector)
                 addOption("-o", File(tmpDir, "%(title).90B.%(ext)s").absolutePath)
-                if (task.isAudioOnly) {
-                    addOption("-x")
-                    addOption("--audio-format", "mp3")
-                    addOption("--audio-quality", "0")
-                } else if (YtDlpInitializer.isFfmpegReady) {
-                    addOption("--merge-output-format", "mp4")
-                }
             }
 
             YoutubeDL.getInstance().execute(request, taskId) { progress, etaInSeconds, line ->

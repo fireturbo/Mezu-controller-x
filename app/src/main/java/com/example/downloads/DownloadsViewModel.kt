@@ -70,7 +70,7 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
     )
 
     init {
-        // Warm up yt-dlp and FFmpeg quietly in the background off the main thread
+        // Warm up yt-dlp quietly in the background off the main thread
         viewModelScope.launch {
             YtDlpInitializer.ensureInitialized(getApplication())
         }
