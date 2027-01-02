@@ -51,10 +51,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.PeripheralType
+import com.example.downloads.DownloadsViewModel
+import com.example.downloads.MediaDownloadService
+import com.example.ui.screens.AboutDeveloperScreen
 import com.example.ui.screens.AppearanceScreen
 import com.example.ui.screens.DeviceSettingsScreen
 import com.example.files.FileBridgeViewModel
 import com.example.ui.screens.DisplayScreen
+import com.example.ui.screens.DownloadsScreen
 import com.example.ui.screens.EthernetScreen
 import com.example.ui.screens.FilesScreen
 import com.example.ui.screens.HubScreen
@@ -75,6 +79,8 @@ import com.pavi2410.appupdater.UpdateState
 private sealed interface AppDestination {
     data object Hub : AppDestination
     data object Files : AppDestination
+    data object Downloads : AppDestination
+    data object AboutDeveloper : AppDestination
     data object Setup : AppDestination
     data object Appearance : AppDestination
     data object Updates : AppDestination
@@ -93,7 +99,9 @@ private enum class TopTab(val labelAr: String, val icon: ImageVector) {
 class MainActivity : ComponentActivity() {
     private val viewModel: UsbHubViewModel by viewModels()
     private val fileBridgeViewModel: FileBridgeViewModel by viewModels()
+    private val downloadsViewModel: DownloadsViewModel by viewModels()
     private val openUpdatesSignal = mutableStateOf(false)
+    private val openDownloadsSignal = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -102,12 +110,16 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
             val openUpdates by openUpdatesSignal
+            val openDownloads by openDownloadsSignal
             UsbHubTheme(appearance = state.appearance) {
                 UsbHubApp(
                     viewModel = viewModel,
                     fileBridgeViewModel = fileBridgeViewModel,
+                    downloadsViewModel = downloadsViewModel,
                     openUpdatesRequest = openUpdates,
                     onConsumeOpenUpdates = { openUpdatesSignal.value = false },
+                    openDownloadsRequest = openDownloads,
+                    onConsumeOpenDownloads = { openDownloadsSignal.value = false },
                 )
             }
         }
@@ -124,6 +136,10 @@ class MainActivity : ComponentActivity() {
             openUpdatesSignal.value = true
             intent.removeExtra(UpdateNotificationHelper.EXTRA_OPEN_UPDATES)
         }
+        if (intent?.getBooleanExtra(MediaDownloadService.EXTRA_OPEN_DOWNLOADS, false) == true) {
+            openDownloadsSignal.value = true
+            intent.removeExtra(MediaDownloadService.EXTRA_OPEN_DOWNLOADS)
+        }
     }
 }
 
@@ -131,8 +147,11 @@ class MainActivity : ComponentActivity() {
 private fun UsbHubApp(
     viewModel: UsbHubViewModel,
     fileBridgeViewModel: FileBridgeViewModel,
+    downloadsViewModel: DownloadsViewModel,
     openUpdatesRequest: Boolean,
     onConsumeOpenUpdates: () -> Unit,
+    openDownloadsRequest: Boolean,
+    onConsumeOpenDownloads: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val displayFrame by viewModel.displayFrame.collectAsStateWithLifecycle()
@@ -167,6 +186,13 @@ private fun UsbHubApp(
         }
     }
 
+    LaunchedEffect(openDownloadsRequest) {
+        if (openDownloadsRequest) {
+            destination = AppDestination.Downloads
+            onConsumeOpenDownloads()
+        }
+    }
+
     LaunchedEffect(state.statusToast) {
         val msg = state.statusToast ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(msg)
@@ -182,6 +208,8 @@ private fun UsbHubApp(
                 activeTab = TopTab.DEVICES
                 AppDestination.Hub
             }
+            AppDestination.Downloads -> AppDestination.Hub
+            AppDestination.AboutDeveloper -> AppDestination.Hub
             AppDestination.Appearance -> AppDestination.Hub
             AppDestination.Updates -> AppDestination.Hub
             is AppDestination.Setup -> {
@@ -249,6 +277,8 @@ private fun UsbHubApp(
         val showChrome = destination !is AppDestination.Settings &&
             destination !is AppDestination.Appearance &&
             destination !is AppDestination.Updates &&
+            destination !is AppDestination.Downloads &&
+            destination !is AppDestination.AboutDeveloper &&
             !isFullScreenGamepad
         val showBottomNav = !isWide && showChrome
 
@@ -332,6 +362,8 @@ private fun UsbHubApp(
                             onRefresh = viewModel::refreshHardware,
                             onOpenAppearance = { destination = AppDestination.Appearance },
                             onOpenUpdates = ::openUpdatesScreenAndCheck,
+                            onOpenDownloads = { destination = AppDestination.Downloads },
+                            onOpenAboutDeveloper = { destination = AppDestination.AboutDeveloper },
                             hasUnseenUpdate = isUpdateAvailable,
                             onOpenSetup = { navigateToTab(TopTab.SETUP) },
                             onGlassAccentChanged = { glassAccent = it },
@@ -358,6 +390,17 @@ private fun UsbHubApp(
                         AppDestination.Files -> FilesScreen(
                             viewModel = fileBridgeViewModel,
                             isUsbCablePlugged = state.hardware.isUsbCablePlugged,
+                            onNotify = viewModel::notifyToast,
+                        )
+
+                        AppDestination.Downloads -> DownloadsScreen(
+                            viewModel = downloadsViewModel,
+                            onBack = { destination = AppDestination.Hub },
+                            onNotify = viewModel::notifyToast,
+                        )
+
+                        AppDestination.AboutDeveloper -> AboutDeveloperScreen(
+                            onBack = { destination = AppDestination.Hub },
                             onNotify = viewModel::notifyToast,
                         )
 

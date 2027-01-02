@@ -23,6 +23,8 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
@@ -65,6 +67,8 @@ fun HubScreen(
     onRefresh: () -> Unit,
     onOpenAppearance: () -> Unit,
     onOpenUpdates: () -> Unit,
+    onOpenDownloads: () -> Unit = {},
+    onOpenAboutDeveloper: () -> Unit = {},
     hasUnseenUpdate: Boolean,
     onOpenSetup: () -> Unit,
     onGlassAccentChanged: (Color) -> Unit = {},
@@ -80,6 +84,8 @@ fun HubScreen(
             onRefresh = onRefresh,
             onOpenAppearance = onOpenAppearance,
             onOpenUpdates = onOpenUpdates,
+            onOpenDownloads = onOpenDownloads,
+            onOpenAboutDeveloper = onOpenAboutDeveloper,
             hasUnseenUpdate = hasUnseenUpdate,
             onOpenSetup = onOpenSetup,
             onAccentChanged = onGlassAccentChanged,
@@ -332,6 +338,51 @@ fun HubScreen(
         }
 
         item(span = { GridItemSpan(maxLineSpan) }) {
+            Surface(
+                onClick = onOpenDownloads,
+                shape = RoundedCornerShape(cardRadius),
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = shadow,
+                border = if (borderWidth > 0.dp) BorderStroke(borderWidth, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)) else null,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("hub_downloads_card"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.size(44.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Download,
+                                contentDescription = "التحميلات",
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "التحميلات",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "تحميل الفيديو والصوت MP3 بجودات متعددة",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+
+        item(span = { GridItemSpan(maxLineSpan) }) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -370,6 +421,51 @@ fun HubScreen(
                     tint = type.accent,
                     modifier = Modifier.size(24.dp),
                 )
+            }
+        }
+
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Surface(
+                onClick = onOpenAboutDeveloper,
+                shape = RoundedCornerShape(cardRadius),
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = shadow,
+                border = if (borderWidth > 0.dp) BorderStroke(borderWidth, MaterialTheme.colorScheme.outlineVariant) else null,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("hub_about_developer_card"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier.size(42.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Info,
+                                contentDescription = "عن المطور",
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "عن المطور",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "Mezo Tek • حسابات التواصل والدعم",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
         }
 

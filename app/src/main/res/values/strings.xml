@@ -39,4 +39,9 @@
     <string name="copy_command">نسخ الأمر</string>
     <string name="copied_toast">تم النسخ إلى الحافظة</string>
     <string name="back">رجوع</string>
+
+    <string name="nav_downloads">التحميلات</string>
+    <string name="downloads_channel_name">تحميلات الفيديو والصوت</string>
+    <string name="downloads_notification_title">جارٍ التحميل</string>
+    <string name="downloads_saved_folder">Downloads/MezuControllerX</string>
 </resources>

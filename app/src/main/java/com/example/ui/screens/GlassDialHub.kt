@@ -37,6 +37,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
@@ -92,6 +94,8 @@ fun GlassDialHub(
     onRefresh: () -> Unit,
     onOpenAppearance: () -> Unit,
     onOpenUpdates: () -> Unit,
+    onOpenDownloads: () -> Unit = {},
+    onOpenAboutDeveloper: () -> Unit = {},
     hasUnseenUpdate: Boolean,
     onOpenSetup: () -> Unit,
     onAccentChanged: (Color) -> Unit,
@@ -201,6 +205,19 @@ fun GlassDialHub(
                             tint = Color.White,
                         )
                     }
+                }
+                Spacer(modifier = Modifier.width(4.dp))
+                IconButton(
+                    onClick = onOpenDownloads,
+                    modifier = Modifier
+                        .frostedGlass(CircleShape, borderWidth = borderWidth, shadowElevation = 0.dp)
+                        .testTag("hub_downloads_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Download,
+                        contentDescription = "التحميلات",
+                        tint = Color.White,
+                    )
                 }
                 Spacer(modifier = Modifier.width(4.dp))
                 IconButton(
@@ -413,6 +430,36 @@ fun GlassDialHub(
                         maxLines = 1,
                     )
                 }
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .frostedGlass(RoundedCornerShape(16.dp), borderWidth = borderWidth, shadowElevation = 0.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .clickable(onClick = onOpenAboutDeveloper)
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .testTag("hub_about_developer_card"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Info,
+                contentDescription = "عن المطور",
+                tint = accent,
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "عن المطور",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    color = Color.White,
+                )
+                Text(
+                    text = "Mezo Tek • حسابات التواصل",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.72f),
+                )
             }
         }
 
